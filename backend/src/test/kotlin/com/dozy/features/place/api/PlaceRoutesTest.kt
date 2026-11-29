@@ -278,6 +278,20 @@ class PlaceRoutesTest {
         }
 
     @Test
+    fun `update V1 preserves its status and body for invalid input and success`() =
+        testApplication {
+            configurePlacesTest()
+            val created = Json.decodeFromString<CreatedPlaceResponse>(client.create().bodyAsText())
+            assertError(client.save("invalid"), HttpStatusCode.BadRequest, "INVALID_REQUEST")
+            assertError(client.save(created.id, body = "{}"), HttpStatusCode.BadRequest, "INVALID_REQUEST")
+            assertFieldError(client.save(created.id, body = body(name = " ")), "name", "REQUIRED")
+
+            val response = client.save(created.id, body = body(name = "New garden"))
+            assertEquals(HttpStatusCode.NoContent, response.status)
+            assertEquals("", response.bodyAsText())
+        }
+
+    @Test
     fun `invalid business input does not persist a place`() =
         testApplication {
             configurePlacesTest()

@@ -5,6 +5,7 @@ import com.dozy.api.client.auth.StoredAuthSession
 import com.dozy.api.client.character.v1.CharactersListResult
 import com.dozy.api.client.place.v1.PlacesListResult
 import com.dozy.api.client.place.v1.PlacesSaveResult
+import com.dozy.api.contracts.v1.place.PlaceUpdateResponseV1
 import com.dozy.api.contracts.v1.place.PlacesListError
 import com.dozy.api.contracts.v1.place.PlacesResponse
 import com.dozy.api.contracts.v1.place.PlacesSaveError
@@ -100,7 +101,12 @@ class DozyClientTest {
                 )
             try {
                 sdk(http).use { client ->
-                    repeat(statuses.size) { assertEquals(PlacesSaveResult.Success, client.places.v1.save("custom/one two", input)) }
+                    repeat(statuses.size) {
+                        assertEquals(
+                            PlacesSaveResult.Response(PlaceUpdateResponseV1.Updated),
+                            client.places.v1.save("custom/one two", input),
+                        )
+                    }
                 }
                 assertEquals(statuses.size, calls)
             } finally {
@@ -109,17 +115,23 @@ class DozyClientTest {
         }
 
     @Test
-    fun `maps every flat contract code without requiring field or reason`() =
+    fun `maps update error envelopes to the shared V1 response`() =
         runTest {
             val errors =
                 listOf(
-                    "place.not_editable" to PlacesSaveError.Forbidden,
-                    "place.conflict" to PlacesSaveError.Conflict,
-                    """{"code":"place.invalid.field","field":"name","reason":"required"}""" to PlacesSaveError.NameRequired,
-                    """{"code":"place.invalid.field","field":"name","reason":"too_long"}""" to PlacesSaveError.NameTooLong,
-                    """{"code":"place.invalid.field","field":"description","reason":"required"}""" to PlacesSaveError.DescriptionRequired,
-                    """{"code":"place.invalid.field","field":"description","reason":"too_long"}""" to PlacesSaveError.DescriptionTooLong,
-                    """{"code":"place.invalid.field","field":"inhabitants","reason":"too_long"}""" to PlacesSaveError.InhabitantsTooLong,
+                    "place.not_found" to PlaceUpdateResponseV1.NotFound,
+                    "place.not_editable" to PlaceUpdateResponseV1.Forbidden,
+                    "place.conflict" to PlaceUpdateResponseV1.Conflict,
+                    """{"code":"place.invalid.field","field":"name","reason":"required"}""" to
+                        PlaceUpdateResponseV1.InvalidInput(PlacesSaveError.NameRequired),
+                    """{"code":"place.invalid.field","field":"name","reason":"too_long"}""" to
+                        PlaceUpdateResponseV1.InvalidInput(PlacesSaveError.NameTooLong),
+                    """{"code":"place.invalid.field","field":"description","reason":"required"}""" to
+                        PlaceUpdateResponseV1.InvalidInput(PlacesSaveError.DescriptionRequired),
+                    """{"code":"place.invalid.field","field":"description","reason":"too_long"}""" to
+                        PlaceUpdateResponseV1.InvalidInput(PlacesSaveError.DescriptionTooLong),
+                    """{"code":"place.invalid.field","field":"inhabitants","reason":"too_long"}""" to
+                        PlaceUpdateResponseV1.InvalidInput(PlacesSaveError.InhabitantsTooLong),
                 )
             for ((body, expected) in errors) {
                 val http =
@@ -127,7 +139,13 @@ class DozyClientTest {
                         MockEngine {
                             respond(
                                 if (body.startsWith("{")) body else """{"code":"$body"}""",
-                                HttpStatusCode.UnprocessableEntity,
+                                when (expected) {
+                                    PlaceUpdateResponseV1.NotFound -> HttpStatusCode.NotFound
+                                    PlaceUpdateResponseV1.Forbidden -> HttpStatusCode.Forbidden
+                                    PlaceUpdateResponseV1.Conflict -> HttpStatusCode.Conflict
+                                    is PlaceUpdateResponseV1.InvalidInput -> HttpStatusCode.UnprocessableEntity
+                                    PlaceUpdateResponseV1.Updated -> error("Expected an error response")
+                                },
                             )
                         },
                     ) {
@@ -135,7 +153,7 @@ class DozyClientTest {
                             true
                     }
                 try {
-                    assertEquals(PlacesSaveResult.ApiError(expected), sdk(http).places.v1.save("one", SavePlaceRequest("Garden", "Quiet")))
+                    assertEquals(PlacesSaveResult.Response(expected), sdk(http).places.v1.save("one", SavePlaceRequest("Garden", "Quiet")))
                 } finally {
                     http.close()
                 }
@@ -192,7 +210,10 @@ class DozyClientTest {
                 try {
                     assertIs<TechnicalError.Communication>(failure(sdk(http).places.v1.list()))
                     if (status in 200..299) {
-                        assertEquals(PlacesSaveResult.Success, sdk(http).places.v1.save("one", SavePlaceRequest("Garden", "Quiet")))
+                        assertEquals(
+                            PlacesSaveResult.Response(PlaceUpdateResponseV1.Updated),
+                            sdk(http).places.v1.save("one", SavePlaceRequest("Garden", "Quiet")),
+                        )
                     } else {
                         assertIs<TechnicalError.Communication>(
                             failure(sdk(http).places.v1.save("one", SavePlaceRequest("Garden", "Quiet"))),
@@ -303,7 +324,7 @@ class DozyClientTest {
         when (result) {
             is PlacesSaveResult.ApiError -> result.error
             is PlacesSaveResult.TechnicalError -> result.error
-            PlacesSaveResult.Success -> error("Expected failure")
+            is PlacesSaveResult.Response -> error("Expected failure")
         }
 
     private fun sdk(http: HttpClient) = DozyClient(http, DozyClientConfig("https://example.test/"))

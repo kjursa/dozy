@@ -8,6 +8,7 @@ import com.dozy.api.client.place.v1.PlacesCreateResult
 import com.dozy.api.client.place.v1.PlacesListResult
 import com.dozy.api.client.place.v1.PlacesSaveResult
 import com.dozy.api.contracts.v1.place.PlaceResponse
+import com.dozy.api.contracts.v1.place.PlaceUpdateResponseV1
 import com.dozy.api.contracts.v1.place.PlacesSaveError
 import com.dozy.api.contracts.v1.place.SavePlaceRequest
 import io.ktor.client.HttpClient
@@ -68,7 +69,7 @@ class PlacesTest {
         assertTrue(created.editable)
 
         val update = SavePlaceRequest("Star garden", "A different adventure")
-        repeat(2) { assertEquals(PlacesSaveResult.Success, places.save(id, update)) }
+        repeat(2) { assertEquals(PlacesSaveResult.Response(PlaceUpdateResponseV1.Updated), places.save(id, update)) }
         val updated = places.snapshot().single { it.id == id }
         assertEquals(update.name, updated.name)
         assertEquals(update.description, updated.description)
@@ -79,7 +80,7 @@ class PlacesTest {
     fun `system places reject edits without changing their data`() = runBlocking {
         val original = places.snapshot().first { it.origin == "SYSTEM" }
         assertEquals(
-            PlacesSaveResult.ApiError(PlacesSaveError.Forbidden),
+            PlacesSaveResult.Response(PlaceUpdateResponseV1.Forbidden),
             places.save(original.id, SavePlaceRequest("Changed", "Changed description")),
         )
         assertEquals(original, places.snapshot().single { it.id == original.id })
@@ -109,7 +110,7 @@ class PlacesTest {
         client().use { other ->
             assertFalse(other.places.v1.snapshot().any { it.id == id })
             assertEquals(
-                PlacesSaveResult.ApiError(PlacesSaveError.Conflict),
+                PlacesSaveResult.Response(PlaceUpdateResponseV1.Conflict),
                 other.places.v1.save(id, SavePlaceRequest("Other garden", "Other description")),
             )
         }
