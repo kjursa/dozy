@@ -119,7 +119,6 @@ class DozyClientTest {
         runTest {
             val errors =
                 listOf(
-                    "INVALID_REQUEST" to PlaceUpdateResponseV1.InvalidRequest,
                     "place.not_found" to PlaceUpdateResponseV1.NotFound,
                     "place.not_editable" to PlaceUpdateResponseV1.Forbidden,
                     "place.conflict" to PlaceUpdateResponseV1.Conflict,
@@ -141,7 +140,6 @@ class DozyClientTest {
                             respond(
                                 if (body.startsWith("{")) body else """{"code":"$body"}""",
                                 when (expected) {
-                                    PlaceUpdateResponseV1.InvalidRequest -> HttpStatusCode.BadRequest
                                     PlaceUpdateResponseV1.NotFound -> HttpStatusCode.NotFound
                                     PlaceUpdateResponseV1.Forbidden -> HttpStatusCode.Forbidden
                                     PlaceUpdateResponseV1.Conflict -> HttpStatusCode.Conflict
@@ -214,11 +212,6 @@ class DozyClientTest {
                     if (status in 200..299) {
                         assertEquals(
                             PlacesSaveResult.Response(PlaceUpdateResponseV1.Updated),
-                            sdk(http).places.v1.save("one", SavePlaceRequest("Garden", "Quiet")),
-                        )
-                    } else if (body == """{"code":"INVALID_REQUEST"}""") {
-                        assertEquals(
-                            PlacesSaveResult.Response(PlaceUpdateResponseV1.InvalidRequest),
                             sdk(http).places.v1.save("one", SavePlaceRequest("Garden", "Quiet")),
                         )
                     } else {

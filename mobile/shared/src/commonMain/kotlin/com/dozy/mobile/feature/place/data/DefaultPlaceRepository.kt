@@ -88,7 +88,6 @@ class DefaultPlaceRepository(
                         PlaceUpdateResponseV1.Updated -> true
                         PlaceUpdateResponseV1.Conflict,
                         PlaceUpdateResponseV1.Forbidden,
-                        PlaceUpdateResponseV1.InvalidRequest,
                         PlaceUpdateResponseV1.NotFound,
                         is PlaceUpdateResponseV1.InvalidInput,
                         -> false

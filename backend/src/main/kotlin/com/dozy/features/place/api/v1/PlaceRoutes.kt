@@ -29,6 +29,7 @@ import com.dozy.plugins.unprocessableEntity
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.call
 import io.ktor.server.http.content.staticResources
+import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.request.receive
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -75,9 +76,7 @@ fun Route.placeV1Routes(
         }
         put("/{id}") {
             val ownerId = call.ownerId()
-            val id =
-                PlaceId.parse(call.parameters["id"])
-                    ?: return@put call.respond(PlaceUpdateResponseV1.InvalidRequest)
+            val id = call.requirePlaceId()
             val command =
                 call.receive<SavePlaceRequest>().parseCommand { error ->
                     return@put call.respond(PlaceUpdateResponseV1.InvalidInput(error))
@@ -86,6 +85,8 @@ fun Route.placeV1Routes(
         }
     }
 }
+
+private fun ApplicationCall.requirePlaceId(): PlaceId = PlaceId.parse(parameters["id"]) ?: throw BadRequestException("Invalid place ID")
 
 private fun SavePlace.Error.toApiError(): PlacesSaveError.InvalidField {
     val (field, reason) =

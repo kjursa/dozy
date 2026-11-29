@@ -19,13 +19,12 @@ internal suspend fun <E : ApiBusinessError, R> HttpResponse.businessFailure(
     serializer: KSerializer<E>,
     apiError: (E) -> R,
     technicalError: (TechnicalError) -> R,
-    acceptsInvalidRequest: Boolean = false,
 ): R {
     if (status.value in 500..599) return technicalError(TechnicalError.Server(status.value))
     if (status.value !in 400..499) throw InvalidResponseException(status.value)
     val error = clientJson.decodeFromString(serializer, bodyAsText())
     val code = ApiErrorCode.fromValue(error.code)
-    if (code == ApiErrorCode.INVALID_OWNER_ID || (code == ApiErrorCode.INVALID_REQUEST && !acceptsInvalidRequest)) {
+    if (code == ApiErrorCode.INVALID_OWNER_ID || code == ApiErrorCode.INVALID_REQUEST) {
         throw InvalidRequestException(status.value, ApiErrorResponse(error.code))
     }
     return apiError(error)

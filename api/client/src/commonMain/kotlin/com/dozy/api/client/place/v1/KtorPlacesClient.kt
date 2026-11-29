@@ -4,7 +4,6 @@ import com.dozy.api.client.DozyClientConfig
 import com.dozy.api.client.businessFailure
 import com.dozy.api.client.communicate
 import com.dozy.api.contracts.ApiVersion
-import com.dozy.api.contracts.v1.ApiErrorCode
 import com.dozy.api.contracts.v1.place.CreatedPlaceResponse
 import com.dozy.api.contracts.v1.place.PlaceUpdateResponseV1
 import com.dozy.api.contracts.v1.place.PlacesListError
@@ -106,7 +105,6 @@ internal class KtorPlacesClient(
                     PlacesSaveError.serializer(),
                     ::decodePlaceUpdateError,
                     PlacesSaveResult::TechnicalError,
-                    acceptsInvalidRequest = true,
                 )
             }
         }
@@ -120,12 +118,7 @@ private fun decodePlaceUpdateError(error: PlacesSaveError): PlacesSaveResult {
             PlacesSaveError.Conflict -> PlaceUpdateResponseV1.Conflict
             is PlacesSaveError.InvalidField -> PlaceUpdateResponseV1.InvalidInput(error)
             PlacesSaveError.IdempotencyConflict -> return PlacesSaveResult.ApiError(PlacesSaveError.Unknown(error.code))
-            is PlacesSaveError.Unknown ->
-                if (error.code == ApiErrorCode.INVALID_REQUEST.value) {
-                    PlaceUpdateResponseV1.InvalidRequest
-                } else {
-                    return PlacesSaveResult.ApiError(error)
-                }
+            is PlacesSaveError.Unknown -> return PlacesSaveResult.ApiError(error)
         }
     return PlacesSaveResult.Response(response)
 }

@@ -1,11 +1,8 @@
 package com.dozy.features.place.api.v1
 
-import com.dozy.api.contracts.v1.ApiErrorCode
-import com.dozy.api.contracts.v1.ApiErrorResponse
 import com.dozy.api.contracts.v1.place.PlaceUpdateResponseV1
 import com.dozy.api.contracts.v1.place.PlacesSaveError
 import com.dozy.features.place.domain.model.SavePlaceResult
-import com.dozy.plugins.badRequest
 import com.dozy.plugins.conflict
 import com.dozy.plugins.forbidden
 import com.dozy.plugins.noContent
@@ -25,7 +22,6 @@ internal fun SavePlaceResult.toResponseV1(): PlaceUpdateResponseV1 =
 internal suspend fun ApplicationCall.respond(response: PlaceUpdateResponseV1) {
     when (response) {
         PlaceUpdateResponseV1.Updated -> noContent()
-        PlaceUpdateResponseV1.InvalidRequest -> badRequest(ApiErrorResponse(ApiErrorCode.INVALID_REQUEST.value))
         PlaceUpdateResponseV1.NotFound -> notFound(PlacesSaveError.NotFound)
         PlaceUpdateResponseV1.Forbidden -> forbidden(PlacesSaveError.Forbidden)
         PlaceUpdateResponseV1.Conflict -> conflict(PlacesSaveError.Conflict)

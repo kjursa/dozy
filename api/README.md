@@ -81,10 +81,10 @@ variants. Shared serializers retain future codes as `Unknown(code)`.
 List and create expose operation-specific success, API error, and technical error results.
 Update returns `PlacesSaveResult.Response(PlaceUpdateResponseV1)` for the known V1
 outcomes. The backend emits `204` for an update and the client continues to accept
-any HTTP 2xx as `Updated`. The shared update contract also defines invalid request,
+any HTTP 2xx as `Updated`. The shared update contract also defines
 invalid field, not found, forbidden, and conflict. The client wraps unrecognized
 error codes in `ApiError(PlacesSaveError.Unknown)` and keeps transport failures
-in `TechnicalError`.
+in `TechnicalError`. Malformed requests use the shared `INVALID_REQUEST` handling.
 
 - `TechnicalError(TechnicalError.Server(status))`: every HTTP 5xx, before reading or decoding its body,
   including HTML or an empty proxy response.
