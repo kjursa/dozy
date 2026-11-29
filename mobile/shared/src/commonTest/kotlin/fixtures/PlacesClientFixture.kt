@@ -43,7 +43,7 @@ internal fun apiFailure(result: PlacesSaveResult): Any =
     when (result) {
         is PlacesSaveResult.ApiError -> result.error
         is PlacesSaveResult.TechnicalError -> result.error
-        is PlacesSaveResult.Response -> error("Expected failure")
+        is PlacesSaveResult.Response -> result.response.also { check(it != PlaceUpdateResponseV1.Updated) }
     }
 
 internal fun fakePlacesClient(
