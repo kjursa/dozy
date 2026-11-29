@@ -6,7 +6,7 @@ import com.dozy.api.client.place.v1.PlacesClient
 import com.dozy.api.client.place.v1.PlacesCreateResult
 import com.dozy.api.client.place.v1.PlacesListResult
 import com.dozy.api.client.place.v1.PlacesSaveResult
-import com.dozy.api.contracts.v1.place.PlacesSaveError
+import com.dozy.api.contracts.v1.place.PlaceUpdateResponseV1
 import com.dozy.mobile.core.config.ApiConfig
 import com.dozy.mobile.feature.place.data.DefaultPlaceRepository
 import com.dozy.mobile.feature.place.data.api.PlacesDto
@@ -56,7 +56,13 @@ class PlaceSaveTest {
                     ): PlacesSaveResult {
                         assertEquals(request.name, dao.find(id)?.name)
                         ids += id
-                        return if (available) PlacesSaveResult.Success else PlacesSaveResult.TechnicalError(TechnicalError.Server(503))
+                        return if (available) {
+                            PlacesSaveResult.Response(
+                                PlaceUpdateResponseV1.Updated,
+                            )
+                        } else {
+                            PlacesSaveResult.TechnicalError(TechnicalError.Server(503))
+                        }
                     }
                 }
             val repository = DefaultPlaceRepository(dao, fakePlacesClients(api), emptyList())
@@ -88,7 +94,7 @@ class PlaceSaveTest {
                     override suspend fun save(
                         id: String,
                         request: SavePlaceRequestDto,
-                    ): PlacesSaveResult = PlacesSaveResult.ApiError(PlacesSaveError.Conflict)
+                    ): PlacesSaveResult = PlacesSaveResult.Response(PlaceUpdateResponseV1.Conflict)
                 }
             val repository = DefaultPlaceRepository(dao, fakePlacesClients(api), emptyList())
             assertEquals(PlaceSync.PENDING, repository.save(place()))

@@ -4,6 +4,7 @@ import com.dozy.api.client.place.PlacesClients
 import com.dozy.api.client.place.v1.PlacesCreateResult
 import com.dozy.api.client.place.v1.PlacesListResult
 import com.dozy.api.client.place.v1.PlacesSaveResult
+import com.dozy.api.contracts.v1.place.PlaceUpdateResponseV1
 import com.dozy.mobile.core.data.database.SyncState
 import com.dozy.mobile.feature.place.data.database.PLACES_SYNC
 import com.dozy.mobile.feature.place.data.database.PlaceDao
@@ -80,7 +81,20 @@ class DefaultPlaceRepository(
         }
 
     private suspend fun synchronize(row: PlaceEntity): PlaceSync {
-        val acknowledged = places.v1.save(row.id, row.toDomain().toSaveRequest()) is PlacesSaveResult.Success
+        val acknowledged =
+            when (val result = places.v1.save(row.id, row.toDomain().toSaveRequest())) {
+                is PlacesSaveResult.Response ->
+                    when (result.response) {
+                        PlaceUpdateResponseV1.Updated -> true
+                        PlaceUpdateResponseV1.Conflict,
+                        PlaceUpdateResponseV1.Forbidden,
+                        PlaceUpdateResponseV1.InvalidRequest,
+                        PlaceUpdateResponseV1.NotFound,
+                        is PlaceUpdateResponseV1.InvalidInput,
+                        -> false
+                    }
+                is PlacesSaveResult.ApiError, is PlacesSaveResult.TechnicalError -> false
+            }
         if (!acknowledged) return PlaceSync.PENDING
         val updated =
             runCatchingSuspend {

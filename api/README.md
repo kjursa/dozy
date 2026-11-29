@@ -78,19 +78,14 @@ variants. Shared serializers retain future codes as `Unknown(code)`.
 
 ### Places error handling
 
-Places returns operation-specific sealed results `PlacesListResult`,
-`PlacesCreateResult`, and `PlacesSaveResult`. Each exposes `Success`, `ApiError(error)` and
-`TechnicalError(error)`, so the caller handles one exhaustive `when`. List success
-contains `response: PlacesResponse`. Create success contains `response: CreatedPlaceResponse`. Save success has no payload and accepts every HTTP 2xx status.
-Business errors use serializable `contracts.v1.place.PlacesListError`/`PlacesSaveError`.
-Backend sends the shared error object and the client deserializes that exact type,
-just like success DTOs. The contract serializer owns the code-and-fields lookup and
-`Unknown(code)` fallback; there is no client-side business-error mapper. Shared technical failures
-live in `api.client.TechnicalError`, not the transport contracts.
+List and create expose operation-specific success, API error, and technical error results.
+Update returns `PlacesSaveResult.Response(PlaceUpdateResponseV1)` for the known V1
+outcomes. The backend emits `204` for an update and the client continues to accept
+any HTTP 2xx as `Updated`. The shared update contract also defines invalid request,
+invalid field, not found, forbidden, and conflict. The client wraps unrecognized
+error codes in `ApiError(PlacesSaveError.Unknown)` and keeps transport failures
+in `TechnicalError`.
 
-- `ApiError(error)`: a decoded HTTP 4xx business failure. Save recognizes
-  contract-owned `PlacesSaveError` values for invalid fields, forbidden
-  and conflict. An unfamiliar code remains the operation's shared `Unknown(code)`.
 - `TechnicalError(TechnicalError.Server(status))`: every HTTP 5xx, before reading or decoding its body,
   including HTML or an empty proxy response.
 - `TechnicalError(TechnicalError.Communication(exception))`: transport/timeout/TLS failures, invalid request

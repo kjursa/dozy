@@ -4,7 +4,9 @@ import com.dozy.api.client.DozyClientConfig
 import com.dozy.api.client.businessFailure
 import com.dozy.api.client.communicate
 import com.dozy.api.contracts.ApiVersion
+import com.dozy.api.contracts.v1.ApiErrorCode
 import com.dozy.api.contracts.v1.place.CreatedPlaceResponse
+import com.dozy.api.contracts.v1.place.PlaceUpdateResponseV1
 import com.dozy.api.contracts.v1.place.PlacesListError
 import com.dozy.api.contracts.v1.place.PlacesResponse
 import com.dozy.api.contracts.v1.place.PlacesSaveError
@@ -26,12 +28,13 @@ import kotlinx.serialization.json.Json
 
 internal class KtorPlacesClient(
     private val http: HttpClient,
-    private val config: DozyClientConfig
+    private val config: DozyClientConfig,
 ) : PlacesClient {
-    private val json = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-    }
+    private val json =
+        Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
 
     override suspend fun list(ifNoneMatch: String?): PlacesListResult =
         communicate(PlacesListResult::TechnicalError) {
@@ -60,44 +63,69 @@ internal class KtorPlacesClient(
 
     override suspend fun create(
         request: SavePlaceRequest,
-        requestKey: String?
-    ): PlacesCreateResult = communicate(PlacesCreateResult::TechnicalError) {
-        val response = http.post(config.endpoint(ApiVersion.V1, "places")) {
-            expectSuccess = false
-            contentType(ContentType.Application.Json)
-            requestKey?.let { header("Idempotency-Key", it) }
-            setBody(json.encodeToString(request))
-        }
-        if (response.status == HttpStatusCode.Created) {
-            val created = json.decodeFromString<CreatedPlaceResponse>(response.bodyAsText())
-            require(created.id.isNotBlank())
-            PlacesCreateResult.Success(created)
-        } else {
-            response.businessFailure(
-                PlacesSaveError.serializer(),
-                PlacesCreateResult::ApiError,
-                PlacesCreateResult::TechnicalError
-            )
-        }
-    }
-
-    override suspend fun save(id: String, request: SavePlaceRequest): PlacesSaveResult =
-        communicate(PlacesSaveResult::TechnicalError) {
-            require(id.isNotBlank())
-            val response = http.put(config.endpoint(ApiVersion.V1, "places")) {
-                expectSuccess = false
-                url { appendPathSegments(id, encodeSlash = true) }
-                contentType(ContentType.Application.Json)
-                setBody(json.encodeToString(request))
-            }
-            if (response.status.value in 200..299) {
-                PlacesSaveResult.Success
+        requestKey: String?,
+    ): PlacesCreateResult =
+        communicate(PlacesCreateResult::TechnicalError) {
+            val response =
+                http.post(config.endpoint(ApiVersion.V1, "places")) {
+                    expectSuccess = false
+                    contentType(ContentType.Application.Json)
+                    requestKey?.let { header("Idempotency-Key", it) }
+                    setBody(json.encodeToString(request))
+                }
+            if (response.status == HttpStatusCode.Created) {
+                val created = json.decodeFromString<CreatedPlaceResponse>(response.bodyAsText())
+                require(created.id.isNotBlank())
+                PlacesCreateResult.Success(created)
             } else {
                 response.businessFailure(
                     PlacesSaveError.serializer(),
-                    PlacesSaveResult::ApiError,
-                    PlacesSaveResult::TechnicalError
+                    PlacesCreateResult::ApiError,
+                    PlacesCreateResult::TechnicalError,
                 )
             }
         }
+
+    override suspend fun save(
+        id: String,
+        request: SavePlaceRequest,
+    ): PlacesSaveResult =
+        communicate(PlacesSaveResult::TechnicalError) {
+            require(id.isNotBlank())
+            val response =
+                http.put(config.endpoint(ApiVersion.V1, "places")) {
+                    expectSuccess = false
+                    url { appendPathSegments(id, encodeSlash = true) }
+                    contentType(ContentType.Application.Json)
+                    setBody(json.encodeToString(request))
+                }
+            if (response.status.value in 200..299) {
+                PlacesSaveResult.Response(PlaceUpdateResponseV1.Updated)
+            } else {
+                response.businessFailure(
+                    PlacesSaveError.serializer(),
+                    ::decodePlaceUpdateError,
+                    PlacesSaveResult::TechnicalError,
+                    acceptsInvalidRequest = true,
+                )
+            }
+        }
+}
+
+private fun decodePlaceUpdateError(error: PlacesSaveError): PlacesSaveResult {
+    val response =
+        when (error) {
+            PlacesSaveError.NotFound -> PlaceUpdateResponseV1.NotFound
+            PlacesSaveError.Forbidden -> PlaceUpdateResponseV1.Forbidden
+            PlacesSaveError.Conflict -> PlaceUpdateResponseV1.Conflict
+            is PlacesSaveError.InvalidField -> PlaceUpdateResponseV1.InvalidInput(error)
+            PlacesSaveError.IdempotencyConflict -> return PlacesSaveResult.ApiError(PlacesSaveError.Unknown(error.code))
+            is PlacesSaveError.Unknown ->
+                if (error.code == ApiErrorCode.INVALID_REQUEST.value) {
+                    PlaceUpdateResponseV1.InvalidRequest
+                } else {
+                    return PlacesSaveResult.ApiError(error)
+                }
+        }
+    return PlacesSaveResult.Response(response)
 }

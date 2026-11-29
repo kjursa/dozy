@@ -5,6 +5,7 @@ import com.dozy.api.contracts.v1.ApiErrorResponse
 import com.dozy.api.contracts.v1.ValidationReason
 import com.dozy.api.contracts.v1.place.CreatedPlaceResponse
 import com.dozy.api.contracts.v1.place.PlaceField
+import com.dozy.api.contracts.v1.place.PlaceUpdateResponseV1
 import com.dozy.api.contracts.v1.place.PlacesResponse
 import com.dozy.api.contracts.v1.place.PlacesSaveError
 import com.dozy.api.contracts.v1.place.SavePlaceRequest
@@ -76,20 +77,17 @@ fun Route.placeV1Routes(
             val ownerId = call.ownerId()
             val id =
                 PlaceId.parse(call.parameters["id"])
-                    ?: return@put call.badRequest(ApiErrorResponse(ApiErrorCode.INVALID_REQUEST.value))
+                    ?: return@put call.respond(PlaceUpdateResponseV1.InvalidRequest)
             val command =
                 call.receive<SavePlaceRequest>().parseCommand { error ->
-                    return@put call.unprocessableEntity(error)
+                    return@put call.respond(PlaceUpdateResponseV1.InvalidInput(error))
                 }
-            call.respondToSave(
-                service.save(ownerId, id, command),
-                assetBaseUrl,
-            )
+            call.respond(service.save(ownerId, id, command).toResponseV1())
         }
     }
 }
 
-private fun SavePlace.Error.toApiError(): PlacesSaveError {
+private fun SavePlace.Error.toApiError(): PlacesSaveError.InvalidField {
     val (field, reason) =
         when (this) {
             SavePlace.Error.Name.Required -> PlaceField.NAME to ValidationReason.REQUIRED
@@ -101,7 +99,7 @@ private fun SavePlace.Error.toApiError(): PlacesSaveError {
     return PlacesSaveError.invalidField(field, reason)
 }
 
-private inline fun SavePlaceRequest.parseCommand(onInvalid: (PlacesSaveError) -> Nothing): SavePlace =
+private inline fun SavePlaceRequest.parseCommand(onInvalid: (PlacesSaveError.InvalidField) -> Nothing): SavePlace =
     when (val result = SavePlace.parse(name, description, inhabitants)) {
         is ParseResult.Valid -> result.value
         is ParseResult.Invalid -> onInvalid(result.error.toApiError())

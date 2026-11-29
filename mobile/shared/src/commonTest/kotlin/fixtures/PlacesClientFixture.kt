@@ -8,6 +8,7 @@ import com.dozy.api.client.place.v1.PlacesClient
 import com.dozy.api.client.place.v1.PlacesCreateResult
 import com.dozy.api.client.place.v1.PlacesListResult
 import com.dozy.api.client.place.v1.PlacesSaveResult
+import com.dozy.api.contracts.v1.place.PlaceUpdateResponseV1
 import com.dozy.api.contracts.v1.place.PlacesResponse
 import com.dozy.api.contracts.v1.place.SavePlaceRequest
 import com.dozy.mobile.core.config.ApiConfig
@@ -28,7 +29,7 @@ internal fun apiValue(result: PlacesListResult): PlacesResponse =
     }
 
 internal fun apiValue(result: PlacesSaveResult) {
-    check(result == PlacesSaveResult.Success)
+    check(result == PlacesSaveResult.Response(PlaceUpdateResponseV1.Updated))
 }
 
 internal fun apiFailure(result: PlacesListResult): Any =
@@ -42,7 +43,7 @@ internal fun apiFailure(result: PlacesSaveResult): Any =
     when (result) {
         is PlacesSaveResult.ApiError -> result.error
         is PlacesSaveResult.TechnicalError -> result.error
-        PlacesSaveResult.Success -> error("Expected failure")
+        is PlacesSaveResult.Response -> error("Expected failure")
     }
 
 internal fun fakePlacesClient(
