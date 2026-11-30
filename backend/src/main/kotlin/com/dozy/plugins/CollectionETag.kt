@@ -17,11 +17,13 @@ internal fun ApplicationCall.collectionRevalidation(): (String) -> Boolean {
     }
 }
 
-internal suspend inline fun <reified T : Any> ApplicationCall.respondVersionedCollection(
-    version: String,
+internal fun collectionEtag(version: String): String = "W/\"$version\""
+
+internal suspend inline fun <reified T : Any> ApplicationCall.respondCachedCollection(
+    etag: String?,
     body: T?,
 ) {
-    response.header(HttpHeaders.ETag, "W/\"$version\"")
+    etag?.let { response.header(HttpHeaders.ETag, it) }
     response.header(HttpHeaders.CacheControl, "private, no-cache")
     if (body == null) respond(HttpStatusCode.NotModified) else respond(body)
 }

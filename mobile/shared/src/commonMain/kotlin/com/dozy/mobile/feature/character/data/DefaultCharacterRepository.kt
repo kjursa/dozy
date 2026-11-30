@@ -3,13 +3,13 @@ package com.dozy.mobile.feature.character.data
 import com.dozy.api.client.ApiDisabledException
 import com.dozy.api.client.TechnicalError
 import com.dozy.api.client.character.CharactersClients
-import com.dozy.api.client.character.v1.CharactersCreateResult
-import com.dozy.api.client.character.v1.CharactersDeleteResult
-import com.dozy.api.client.character.v1.CharactersListResult
-import com.dozy.api.client.character.v1.CharactersSaveResult
 import com.dozy.api.client.characteravatar.CharacterAvatarsClients
 import com.dozy.api.client.characteravatar.v1.AvatarStartResult
 import com.dozy.api.client.characteravatar.v1.AvatarStatusResult
+import com.dozy.api.contracts.v1.character.CharacterCreateResponseV1
+import com.dozy.api.contracts.v1.character.CharacterDeleteResponseV1
+import com.dozy.api.contracts.v1.character.CharacterListResponseV1
+import com.dozy.api.contracts.v1.character.CharacterUpdateResponseV1
 import com.dozy.api.contracts.v1.characteravatar.AvatarJobState
 import com.dozy.mobile.core.config.ApiConfig
 import com.dozy.mobile.core.data.database.SyncState
@@ -38,14 +38,15 @@ class DefaultCharacterRepository(
     private val mutations = Mutex()
 
     override suspend fun generateAvatar(input: CreateCharacterInput): Character.Avatar? {
-        var job = when (val result = avatars.v1.start(input.toAvatarDto())) {
-            is AvatarStartResult.Success -> result.response
-            is AvatarStartResult.ApiError -> error("Avatar submission failed")
-            is AvatarStartResult.TechnicalError -> {
-                if ((result.error as? TechnicalError.Communication)?.exception is ApiDisabledException) return null
-                error("Avatar submission unavailable")
+        var job =
+            when (val result = avatars.v1.start(input.toAvatarDto())) {
+                is AvatarStartResult.Success -> result.response
+                is AvatarStartResult.ApiError -> error("Avatar submission failed")
+                is AvatarStartResult.TechnicalError -> {
+                    if ((result.error as? TechnicalError.Communication)?.exception is ApiDisabledException) return null
+                    error("Avatar submission unavailable")
+                }
             }
-        }
         val id = job.jobId
         repeat(121) { poll ->
             check(job.jobId == id) { "Mismatched avatar job" }
@@ -77,7 +78,7 @@ class DefaultCharacterRepository(
         }
 
     private suspend fun synchronizeDeletion(id: String): CharacterSync =
-        if (characters.v1.delete(id) is CharactersDeleteResult.Success) {
+        if (characters.v1.delete(id).responseV1 == CharacterDeleteResponseV1.Deleted) {
             CharacterSync.SYNCED
         } else {
             CharacterSync.PENDING
@@ -92,16 +93,16 @@ class DefaultCharacterRepository(
                 .first()
                 .filter { it.pendingSync }
                 .forEach { synchronize(it) }
-            val result = characters.v1.list(dao.syncValue(CHARACTERS_SYNC))
-            val snapshot =
-                when (result) {
-                    CharactersListResult.NotModified -> return@withLock true
-                    is CharactersListResult.Success -> result.response
-                    is CharactersListResult.ApiError, is CharactersListResult.TechnicalError -> return@withLock false
-                }
+            val response = characters.v1.list(dao.syncValue(CHARACTERS_SYNC)).responseV1
+            when (response) {
+                is CharacterListResponseV1.NotModified -> return@withLock true
+                null -> return@withLock false
+                is CharacterListResponseV1.Found -> Unit
+            }
+            val snapshot = response.body
             require(snapshot.map { it.id }.distinct().size == snapshot.size) { "Duplicate character IDs" }
             val entities = snapshot.map { it.toDomain(config.allowLocalAssetHttp).toEntity(pendingSync = false) }
-            dao.replaceSnapshot(entities, result.etag)
+            dao.replaceSnapshot(entities, response.etag)
             true
         }
 
@@ -121,9 +122,9 @@ class DefaultCharacterRepository(
         mutations.withLock {
             check(!avatar.id.value.startsWith("fake:") && !avatar.url.value.startsWith("bundled-avatar:"))
             val details = Character.Details(input.name, input.personality, input.appearance, input.type)
-            val result = characters.v1.create(details.toSaveRequest(avatar), requestKey)
-            check(result is CharactersCreateResult.Success) { "Character creation failed" }
-            val character = Character(Character.Id(result.response.id), details, avatar)
+            val response = characters.v1.create(details.toSaveRequest(avatar), requestKey).responseV1
+            check(response is CharacterCreateResponseV1.Created) { "Character creation failed" }
+            val character = Character(Character.Id(response.body.id), details, avatar)
             dao.saveSyncValue(SyncState(CHARACTERS_SYNC, null))
             dao.upsert(character.toEntity(pendingSync = false))
             SavedCharacter(character, CharacterSync.SYNCED)
@@ -134,7 +135,7 @@ class DefaultCharacterRepository(
         if (row.avatarId?.startsWith("fake:") == true || row.avatarUrl?.startsWith("bundled-avatar:") == true) {
             return CharacterSync.PENDING
         }
-        val acknowledged = characters.v1.save(row.id, row.toDomain().toSaveRequest()) is CharactersSaveResult.Success
+        val acknowledged = characters.v1.save(row.id, row.toDomain().toSaveRequest()).responseV1 == CharacterUpdateResponseV1.Updated
         if (!acknowledged) return CharacterSync.PENDING
         return if (runCatchingSuspend {
                 dao.saveSyncValue(SyncState(CHARACTERS_SYNC, null))

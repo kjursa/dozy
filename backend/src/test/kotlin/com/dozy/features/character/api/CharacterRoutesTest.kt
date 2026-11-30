@@ -170,6 +170,21 @@ class CharacterRoutesTest {
             assertEquals(listOf(id), client.list().map { it.id })
         }
 
+    @Test fun replayingCreationAfterDeletionPreservesTheV1Conflict() =
+        testApplication {
+            environment { config = databaseConfig(directory) }
+            application { module() }
+            val key = UUID.randomUUID().toString()
+            val created = client.create(requestKey = key)
+            assertEquals(HttpStatusCode.Created, created.status)
+            val id = Json.decodeFromString<CreatedCharacterResponse>(created.bodyAsText()).id
+            assertEquals(HttpStatusCode.NoContent, client.delete("$collection/$id") { asOwner(owner) }.status)
+
+            val replay = client.create(requestKey = key)
+            assertEquals(HttpStatusCode.Conflict, replay.status)
+            assertEquals("CONFLICT", Json.decodeFromString<CharactersSaveError>(replay.bodyAsText()).code)
+        }
+
     @Test fun distinguishesStructureFieldValidationAndUnavailableReferences() =
         testApplication {
             environment { config = databaseConfig(directory) }

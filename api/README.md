@@ -76,6 +76,19 @@ and return the backend-assigned UUIDv7. Supply a UUIDv4 as the optional
 Operation error contracts define their known business cases and typed validation
 variants. Shared serializers retain future codes as `Unknown(code)`.
 
+### Versioned operation responses
+
+The shared `OperationResponsesV1.kt` files enumerate the known outcomes of the
+V1 JSON operations by feature. Backend response adapters choose the HTTP status
+and serialize the existing body. The outcome wrappers themselves are not sent
+over HTTP. Shared authentication, malformed requests and server failures retain
+their existing HTTP handling.
+
+Existing SDK results expose a `responseV1` view of their decoded outcome.
+It is null for technical failures and API errors outside the operation's
+contract. Inspect the SDK result for those details. Place updates already
+carry their contract directly in `PlacesSaveResult.Response`.
+
 ### Places error handling
 
 List and create expose operation-specific success, API error, and technical error results.

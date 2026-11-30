@@ -3,7 +3,6 @@ package com.dozy.mobile.feature.story.data
 import com.dozy.api.client.ApiDisabledException
 import com.dozy.api.client.TechnicalError
 import com.dozy.api.client.story.StoriesClients
-import com.dozy.api.client.story.v1.StoryReadResult
 import com.dozy.api.client.story.v1.StorySyncResult
 import com.dozy.api.client.storygeneration.StoryGenerationsClients
 import com.dozy.api.client.storygeneration.v1.GenerationRetryResult
@@ -12,7 +11,7 @@ import com.dozy.api.client.storygeneration.v1.GenerationStatusResult
 import com.dozy.api.contracts.v1.story.GenerationRequestDto
 import com.dozy.api.contracts.v1.story.GenerationRetryError
 import com.dozy.api.contracts.v1.story.StoryDto
-import com.dozy.api.contracts.v1.story.StoryReadError
+import com.dozy.api.contracts.v1.story.StoryReadResponseV1
 import com.dozy.api.contracts.v1.story.StorySummaryDto
 import com.dozy.mobile.feature.story.data.database.GenerationDao
 import com.dozy.mobile.feature.story.data.database.GenerationEntity
@@ -82,17 +81,10 @@ class DefaultGenerationRepository(
         mutex.withLock {
             dao.findStory(id.value)?.result?.let { return@withLock Json.decodeFromString<StoryDto>(it).toDomain(allowLocalAssetHttp) }
             val dto =
-                when (val response = reader.v1.read(id.value)) {
-                    is StoryReadResult.Success -> response.response
-                    is StoryReadResult.TechnicalError -> error("Story unavailable")
-                    is StoryReadResult.ApiError ->
-                        if (response.error ==
-                            StoryReadError.NotFound
-                        ) {
-                            return@withLock null
-                        } else {
-                            error("Story unavailable")
-                        }
+                when (val response = reader.v1.read(id.value).responseV1) {
+                    is StoryReadResponseV1.Found -> response.body
+                    StoryReadResponseV1.NotFound -> return@withLock null
+                    null -> error("Story unavailable")
                 }
             require(dto.id == id.value)
             val story = dto.toDomain(allowLocalAssetHttp)

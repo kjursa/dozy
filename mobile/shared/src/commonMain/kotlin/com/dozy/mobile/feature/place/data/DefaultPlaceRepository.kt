@@ -1,9 +1,9 @@
 package com.dozy.mobile.feature.place.data
 
 import com.dozy.api.client.place.PlacesClients
-import com.dozy.api.client.place.v1.PlacesCreateResult
-import com.dozy.api.client.place.v1.PlacesListResult
 import com.dozy.api.client.place.v1.PlacesSaveResult
+import com.dozy.api.contracts.v1.place.PlaceCreateResponseV1
+import com.dozy.api.contracts.v1.place.PlaceListResponseV1
 import com.dozy.api.contracts.v1.place.PlaceUpdateResponseV1
 import com.dozy.mobile.core.data.database.SyncState
 import com.dozy.mobile.feature.place.data.database.PLACES_SYNC
@@ -42,14 +42,13 @@ class DefaultPlaceRepository(
     override suspend fun refresh(): Boolean =
         mutations.withLock {
             dao.pending().forEach { synchronize(it) }
-            val response = places.v1.list(dao.syncValue(PLACES_SYNC))
-            val snapshot =
-                when (response) {
-                    PlacesListResult.NotModified -> return@withLock true
-                    is PlacesListResult.Success -> response.response.places
-                    is PlacesListResult.ApiError, is PlacesListResult.TechnicalError -> return@withLock false
-                }
-            val rows = snapshot.map { it.toEntity() }
+            val response = places.v1.list(dao.syncValue(PLACES_SYNC)).responseV1
+            when (response) {
+                is PlaceListResponseV1.NotModified -> return@withLock true
+                null -> return@withLock false
+                is PlaceListResponseV1.Found -> Unit
+            }
+            val rows = response.body.places.map { it.toEntity() }
             require(rows.map { it.id }.distinct().size == rows.size)
             dao.replaceRemote(rows, response.etag)
             true
@@ -60,10 +59,10 @@ class DefaultPlaceRepository(
         requestKey: String?,
     ): Place =
         mutations.withLock {
-            val result = places.v1.create(input.toSaveRequest(), requestKey)
-            check(result is PlacesCreateResult.Success) { "Place creation failed" }
-            val id = Place.Id(result.response.id)
-            val place = Place(id, input.name, input.description, input.inhabitants, Place.Origin.USER, true, result.response.imageUrl)
+            val response = places.v1.create(input.toSaveRequest(), requestKey).responseV1
+            check(response is PlaceCreateResponseV1.Created) { "Place creation failed" }
+            val id = Place.Id(response.body.id)
+            val place = Place(id, input.name, input.description, input.inhabitants, Place.Origin.USER, true, response.body.imageUrl)
             dao.saveSyncValue(SyncState(PLACES_SYNC, null))
             dao.upsert(place.toEntity().copy(pendingSync = false))
             place
