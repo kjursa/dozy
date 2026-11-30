@@ -20,7 +20,8 @@ class BundledPlaces(
 val placeDataModule =
     module {
         single<PlacesClients> { get<DozyClient>().places }
-        single<PlaceRepository> { DefaultPlaceRepository(get(), get(), getOrNull<BundledPlaces>()?.places.orEmpty()) }
+        single { DefaultPlaceRepository(get(), get(), getOrNull<BundledPlaces>()?.places.orEmpty(), getOrNull()) }
+        single<PlaceRepository> { get<DefaultPlaceRepository>() }
         factoryOf(::ObservePlaces)
         factoryOf(::RefreshPlaces)
         factoryOf(::SelectPlace)
