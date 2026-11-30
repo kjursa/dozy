@@ -1,13 +1,14 @@
 package com.dozy.features.character.api.v1
 
-import com.dozy.api.contracts.v1.ApiErrorCode
-import com.dozy.api.contracts.v1.ApiErrorResponse
 import com.dozy.api.contracts.v1.ValidationReason
 import com.dozy.api.contracts.v1.character.AvatarDto
+import com.dozy.api.contracts.v1.character.CharacterCreateResponseV1
+import com.dozy.api.contracts.v1.character.CharacterDeleteResponseV1
 import com.dozy.api.contracts.v1.character.CharacterDto
 import com.dozy.api.contracts.v1.character.CharacterField
+import com.dozy.api.contracts.v1.character.CharacterListResponseV1
 import com.dozy.api.contracts.v1.character.CharacterType
-import com.dozy.api.contracts.v1.character.CharactersDeleteError
+import com.dozy.api.contracts.v1.character.CharacterUpdateResponseV1
 import com.dozy.api.contracts.v1.character.CharactersSaveError
 import com.dozy.api.contracts.v1.character.CreatedCharacterResponse
 import com.dozy.api.contracts.v1.character.SaveCharacterRequest
@@ -17,18 +18,13 @@ import com.dozy.features.character.application.CharacterService
 import com.dozy.features.character.domain.model.Character
 import com.dozy.features.character.domain.model.SaveCharacter
 import com.dozy.features.character.domain.model.SaveCharacterResult
-import com.dozy.plugins.badRequest
+import com.dozy.plugins.collectionEtag
 import com.dozy.plugins.collectionRevalidation
-import com.dozy.plugins.conflict
-import com.dozy.plugins.created
 import com.dozy.plugins.idempotencyKey
-import com.dozy.plugins.noContent
-import com.dozy.plugins.notFound
 import com.dozy.plugins.ownerId
-import com.dozy.plugins.respondVersionedCollection
-import com.dozy.plugins.unprocessableEntity
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.call
+import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.di.dependencies
 import io.ktor.server.request.receive
 import io.ktor.server.routing.Route
@@ -44,48 +40,35 @@ fun Route.characterV1Routes() {
     route("/characters") {
         get {
             val (version, characters) = service.list(call.ownerId(), call.collectionRevalidation())
-            call.respondVersionedCollection(version, characters?.sortedBy { it.id.value }?.map { it.toDto() })
+            val etag = collectionEtag(version)
+            val response = characters?.sortedBy { it.id.value }?.map { it.toDto() }
+            call.respond(if (response == null) CharacterListResponseV1.NotModified(etag) else CharacterListResponseV1.Found(response, etag))
         }
         post {
             val ownerId = call.ownerId()
-            val requestKey =
-                call.idempotencyKey {
-                    return@post call.badRequest(ApiErrorResponse(ApiErrorCode.INVALID_REQUEST.value))
-                }
+            val requestKey = call.idempotencyKey()
             val command =
                 call.receive<SaveCharacterRequest>().parseCommand { error ->
-                    return@post call.unprocessableEntity(error)
+                    return@post call.respond(error.toCreateResponseV1())
                 }
-            call.respondToSave(
-                service.create(
-                    ownerId,
-                    command,
-                    requestKey,
-                ),
-            )
+            call.respond(service.create(ownerId, command, requestKey).toCreateResponseV1())
         }
         put("/{id}") {
             val ownerId = call.ownerId()
-            val id =
-                CharacterId.parse(call.parameters["id"])
-                    ?: return@put call.badRequest(ApiErrorResponse(ApiErrorCode.INVALID_REQUEST.value))
+            val id = call.requireCharacterId()
             val command =
                 call.receive<SaveCharacterRequest>().parseCommand { error ->
-                    return@put call.unprocessableEntity(error)
+                    return@put call.respond(error.toUpdateResponseV1())
                 }
-            call.respondToSave(
-                service.save(ownerId, id, command),
-            )
+            call.respond(service.save(ownerId, id, command).toUpdateResponseV1())
         }
         delete("/{id}") {
             val ownerId = call.ownerId()
-            val id =
-                CharacterId.parse(call.parameters["id"])
-                    ?: return@delete call.badRequest(ApiErrorResponse(ApiErrorCode.INVALID_REQUEST.value))
+            val id = call.requireCharacterId()
             if (!service.delete(ownerId, id)) {
-                return@delete call.notFound(CharactersDeleteError.NotFound)
+                return@delete call.respond(CharacterDeleteResponseV1.NotFound)
             }
-            call.noContent()
+            call.respond(CharacterDeleteResponseV1.Deleted)
         }
     }
 }
@@ -102,21 +85,42 @@ private inline fun SaveCharacterRequest.parseCommand(onInvalid: (CharactersSaveE
     }
 }
 
-private suspend fun ApplicationCall.respondToSave(result: SaveCharacterResult) {
-    when (result) {
-        is SaveCharacterResult.Created ->
-            created(CreatedCharacterResponse(result.id.value))
-        SaveCharacterResult.Updated -> noContent()
-        SaveCharacterResult.NotFound ->
-            notFound(CharactersSaveError.NotFound)
-        SaveCharacterResult.IdempotencyConflict ->
-            conflict(CharactersSaveError.IdempotencyConflict)
-        SaveCharacterResult.Conflict ->
-            conflict(CharactersSaveError.Conflict)
-        SaveCharacterResult.ReferenceUnavailable ->
-            unprocessableEntity(CharactersSaveError.ReferenceUnavailable)
+private fun ApplicationCall.requireCharacterId(): CharacterId =
+    CharacterId.parse(parameters["id"]) ?: throw BadRequestException("Invalid character ID")
+
+private fun CharactersSaveError.toCreateResponseV1(): CharacterCreateResponseV1 =
+    when (this) {
+        is CharactersSaveError.Validation -> CharacterCreateResponseV1.InvalidInput(this)
+        CharactersSaveError.ReferenceUnavailable -> CharacterCreateResponseV1.ReferenceUnavailable
+        else -> error("Unexpected character creation validation error: $code")
     }
-}
+
+private fun CharactersSaveError.toUpdateResponseV1(): CharacterUpdateResponseV1 =
+    when (this) {
+        is CharactersSaveError.Validation -> CharacterUpdateResponseV1.InvalidInput(this)
+        CharactersSaveError.ReferenceUnavailable -> CharacterUpdateResponseV1.ReferenceUnavailable
+        else -> error("Unexpected character update validation error: $code")
+    }
+
+private fun SaveCharacterResult.toCreateResponseV1(): CharacterCreateResponseV1 =
+    when (this) {
+        is SaveCharacterResult.Created -> CharacterCreateResponseV1.Created(CreatedCharacterResponse(id.value))
+        SaveCharacterResult.IdempotencyConflict -> CharacterCreateResponseV1.IdempotencyConflict
+        SaveCharacterResult.ReferenceUnavailable -> CharacterCreateResponseV1.ReferenceUnavailable
+        SaveCharacterResult.Conflict -> CharacterCreateResponseV1.Conflict
+        SaveCharacterResult.Updated, SaveCharacterResult.NotFound ->
+            error("Unexpected character creation result: $this")
+    }
+
+private fun SaveCharacterResult.toUpdateResponseV1(): CharacterUpdateResponseV1 =
+    when (this) {
+        SaveCharacterResult.Updated -> CharacterUpdateResponseV1.Updated
+        SaveCharacterResult.NotFound -> CharacterUpdateResponseV1.NotFound
+        SaveCharacterResult.Conflict -> CharacterUpdateResponseV1.Conflict
+        SaveCharacterResult.ReferenceUnavailable -> CharacterUpdateResponseV1.ReferenceUnavailable
+        is SaveCharacterResult.Created, SaveCharacterResult.IdempotencyConflict ->
+            error("Unexpected character update result: $this")
+    }
 
 private fun SaveCharacter.Result.Invalid.toApiError(): CharactersSaveError.Validation {
     val field = CharacterField.valueOf(field.name)

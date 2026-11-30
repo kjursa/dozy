@@ -8,7 +8,8 @@ import com.dozy.api.contracts.v1.characteravatar.AvatarJobDto
 import com.dozy.api.contracts.v1.characteravatar.AvatarJobState
 import com.dozy.api.contracts.v1.characteravatar.AvatarRequestDto
 import com.dozy.api.contracts.v1.characteravatar.AvatarStartError
-import com.dozy.api.contracts.v1.characteravatar.AvatarStatusError
+import com.dozy.api.contracts.v1.characteravatar.AvatarStartResponseV1
+import com.dozy.api.contracts.v1.characteravatar.AvatarStatusResponseV1
 import com.dozy.domain.id.AssetId
 import com.dozy.domain.id.AvatarJobId
 import com.dozy.features.asset.domain.repository.AssetRepository
@@ -16,11 +17,8 @@ import com.dozy.features.characteravatar.domain.model.AvatarInput
 import com.dozy.features.characteravatar.domain.model.AvatarJob
 import com.dozy.features.characteravatar.domain.model.AvatarState
 import com.dozy.features.characteravatar.domain.repository.AvatarJobs
-import com.dozy.plugins.accepted
 import com.dozy.plugins.notFound
-import com.dozy.plugins.ok
 import com.dozy.plugins.ownerId
-import com.dozy.plugins.unprocessableEntity
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.server.application.call
@@ -40,20 +38,22 @@ fun Route.avatarV1Routes(jobs: AvatarJobs) {
                 when (val parsed = AvatarInput.parse(request.type, request.personality, request.appearance)) {
                     is AvatarInput.Result.Valid -> parsed.input
                     is AvatarInput.Result.Invalid ->
-                        return@post call.unprocessableEntity(
-                            AvatarStartError.invalidField(
-                                AvatarField.valueOf(parsed.field.name),
-                                ValidationReason.valueOf(parsed.reason.name),
+                        return@post call.respond(
+                            AvatarStartResponseV1.InvalidInput(
+                                AvatarStartError.invalidField(
+                                    AvatarField.valueOf(parsed.field.name),
+                                    ValidationReason.valueOf(parsed.reason.name),
+                                ),
                             ),
                         )
                 }
-            call.accepted(jobs.create(ownerId, input).toDto())
+            call.respond(AvatarStartResponseV1.Accepted(jobs.create(ownerId, input).toDto()))
         }
         get("/{jobId}") {
             val job =
                 AvatarJobId.parse(call.parameters["jobId"])?.let { jobs.find(call.ownerId(), it) }
-                    ?: return@get call.notFound(AvatarStatusError.NotFound)
-            call.ok(job.toDto())
+                    ?: return@get call.respond(AvatarStatusResponseV1.NotFound)
+            call.respond(AvatarStatusResponseV1.Found(job.toDto()))
         }
     }
 }
