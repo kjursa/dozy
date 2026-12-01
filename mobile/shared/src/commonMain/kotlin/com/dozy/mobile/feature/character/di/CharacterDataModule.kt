@@ -18,7 +18,8 @@ val characterDataModule =
     module {
         single<CharactersClients> { get<DozyClient>().characters }
         single<CharacterAvatarsClients> { get<DozyClient>().characterAvatars }
-        single<CharacterRepository> { DefaultCharacterRepository(get(), get(), get(), get()) }
+        single { DefaultCharacterRepository(get(), get(), get(), get(), getOrNull()) }
+        single<CharacterRepository> { get<DefaultCharacterRepository>() }
         factoryOf(::ObserveCharacter)
         factoryOf(::DeleteCharacter)
         factoryOf(::SaveCharacter)

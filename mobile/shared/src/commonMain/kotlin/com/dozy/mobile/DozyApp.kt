@@ -12,11 +12,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.dozy.api.client.auth.AuthSessionManager
 import com.dozy.api.client.auth.SessionState
+import com.dozy.mobile.core.data.sync.ForegroundSync
 import com.dozy.mobile.feature.launcher.presentation.LauncherDestination
 import com.dozy.mobile.feature.launcher.presentation.LauncherScreen
 import com.dozy.mobile.feature.launcher.presentation.LauncherViewModel
@@ -39,6 +43,7 @@ import com.dozy.mobile.navigation.READER_ROUTE
 import com.dozy.mobile.navigation.handleNavigation
 import com.dozy.mobile.navigation.openSavedStory
 import com.dozy.mobile.ui.theme.DozyTheme
+import kotlinx.coroutines.flow.collectLatest
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -56,6 +61,15 @@ fun DozyApp(
         val loginViewModel: LoginViewModel = koinViewModel()
         val navigator: AppNavigator = koinInject()
         val sessionManager: AuthSessionManager = koinInject()
+        val foregroundSync: ForegroundSync = koinInject()
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(lifecycle, sessionManager, foregroundSync) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                sessionManager.state.collectLatest { state ->
+                    if (state is SessionState.Anonymous || state is SessionState.Authenticated) foregroundSync.run()
+                }
+            }
+        }
         var startupResolved by remember { mutableStateOf(false) }
         LaunchedEffect(sessionManager, navController) {
             sessionManager.state.collect { state ->

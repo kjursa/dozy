@@ -109,7 +109,7 @@ compileSdk 36, targetSdk 35). Preserve inherited `GRADLE_OPTS` and use
   restoration guarantee. Do not register a global empty SavedStateHandle.
   iOS intentionally hides notification opt-in and background-delivery promises.
   Foreground refresh, retry and navigation work through the same shared use cases;
-  UnsupportedStoryCompletionNotifier returns false. There is no iOS scheduler/push.
+  UnsupportedStoryCompletionNotifier returns false. iOS has no background scheduler or push delivery.
   The host owns Koin startup/shutdown; do not initialize the global graph twice.
 - `commonTest` in shared/foundation: portable domain/validation/coroutine tests.
   Repository, mapping, MockEngine, pure ViewModel/MVI and feature-graph
@@ -146,7 +146,7 @@ is compiled into the framework without building or running an iOS application.
 
 Character CRUD uses the shared `CharactersClients` container with persisted
 owner IDentity. Saves/edits and deletion tombstones are durable before HTTP;
-refresh retries pending mutations and replaces only synced collection data.
+foreground sync retries pending mutations and refresh replaces only synced collection data.
 Android generates avatars through API2. The backend returns a sample PNG and
 validates character references against the shared owned asset registry.
 Android loads places from the API and caches the catalogue and its thumbnail URLs
@@ -157,8 +157,12 @@ See [CHARACTER_DATA.md](CHARACTER_DATA.md) for wire and synchronization semantic
 
 API3/API5 integrate story submission, durable retry/progress, completion and immutable reading
 through the shared SDK. See the [local Android demo](../README.md#local-android-demo) for the backend setup.
-The existing Android WorkManager scheduler and
-local completion notifications observe the same persisted jobs. Library refresh applies story summary changes and saves the new revision in a single Room transaction. The reader loads full story content on demand. Failed-job retry uses the shared SDK. See [the story contract](STORY_GENERATION_API.md).
+On Android and iOS, foreground sync restores pending character and place mutations
+and story jobs from Room. It schedules each entry independently, shares a limit of
+three concurrent sync requests, and persists the next attempt time and server
+failure count. Connection failures are retried without consuming the server retry
+budget. The Android WorkManager scheduler uses the same story retry state and
+continues to deliver local completion notifications. Library refresh applies story summary changes and saves the new revision in a single Room transaction. The reader loads full story content on demand. Failed-job retry uses the shared SDK. See [the story contract](STORY_GENERATION_API.md).
 
 Run the `debug` variant in Android Studio or build it with
 `./mobile/gradlew -p mobile --no-daemon :androidApp:assembleDebug`. Debug uses

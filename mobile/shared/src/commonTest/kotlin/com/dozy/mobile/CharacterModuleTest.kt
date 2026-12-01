@@ -213,6 +213,8 @@ class CharacterModuleTest {
 
         override fun observe(id: String) = rows.map { it.firstOrNull { row -> row.id == id && !row.deleted } }
 
+        override suspend fun syncRow(id: String) = rows.value.find { it.id == id }
+
         override suspend fun deletedIds() = rows.value.filter { it.deleted }.map { it.id }
 
         override suspend fun markDeleted(id: String) {

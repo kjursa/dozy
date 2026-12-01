@@ -19,6 +19,9 @@ interface CharacterDao : SyncStateQueries {
     @Query("UPDATE characters SET deleted = 1, pendingSync = 1 WHERE id = :id")
     suspend fun markDeleted(id: String)
 
+    @Query("SELECT * FROM characters WHERE id = :id")
+    suspend fun syncRow(id: String): CharacterEntity?
+
     @Query("SELECT id FROM characters WHERE deleted = 1")
     suspend fun deletedIds(): List<String>
 

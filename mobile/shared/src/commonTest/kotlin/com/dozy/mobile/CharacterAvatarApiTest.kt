@@ -229,6 +229,8 @@ class CharacterAvatarApiTest {
             object : CharacterDao, SyncStateQueries by FakeSyncStateQueries() {
                 override fun observe(id: String) = flowOf<CharacterEntity?>(null)
 
+                override suspend fun syncRow(id: String): CharacterEntity? = null
+
                 override suspend fun deletedIds() = emptyList<String>()
 
                 override suspend fun markDeleted(id: String) = error("Unexpected deletion")

@@ -52,8 +52,8 @@ Storage failures before a write prevent HTTP; acknowledgement-metadata failures
 still report the durable save as pending. Cancellation propagates.
 
 Deletion first writes a durable local tombstone, then attempts shared DELETE.
-Network failures leave the deletion pending and hidden. Before explicit refresh,
-tombstone DELETEs and pending live PUTs are retried. Failed writes remain protected
+Network failures leave the deletion pending and hidden. Foreground sync retries
+tombstone DELETEs and pending live PUTs independently of collection refresh. Failed writes remain protected
 from the collection snapshot. There is no new background upload worker.
 
 Refresh sends the last stored ETag in `If-None-Match`. HTTP 304 keeps the cache.

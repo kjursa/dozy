@@ -13,6 +13,13 @@ import com.dozy.api.contracts.v1.story.GenerationRetryError
 import com.dozy.api.contracts.v1.story.StoryDto
 import com.dozy.api.contracts.v1.story.StoryReadResponseV1
 import com.dozy.api.contracts.v1.story.StorySummaryDto
+import com.dozy.mobile.core.data.sync.SyncAttempt
+import com.dozy.mobile.core.data.sync.SyncKey
+import com.dozy.mobile.core.data.sync.SyncKind
+import com.dozy.mobile.core.data.sync.SyncRequests
+import com.dozy.mobile.core.data.sync.SyncRetry
+import com.dozy.mobile.core.data.sync.network
+import com.dozy.mobile.core.data.sync.toSyncAttempt
 import com.dozy.mobile.feature.story.data.database.GenerationDao
 import com.dozy.mobile.feature.story.data.database.GenerationEntity
 import com.dozy.mobile.feature.story.data.database.STORIES_SYNC
@@ -34,6 +41,7 @@ class DefaultGenerationRepository(
     private val generations: StoryGenerationsClients,
     private val reader: StoriesClients,
     private val allowLocalAssetHttp: Boolean = false,
+    private val sync: SyncRequests? = null,
 ) : GenerationRepository {
     private val mutex = Mutex()
 
@@ -117,31 +125,49 @@ class DefaultGenerationRepository(
         mutex.withLock {
             val saved = dao.findJob(id.value) ?: return@withLock dao.findStoryForJob(id.value)?.toCompletedJob()
             if (saved.retryKey != null) return@withLock saved.toJob()
-            runCatchingSuspend {
-                val remote =
-                    when (val response = generations.v1.status(id.value)) {
-                        is GenerationStatusResult.Success -> response.response
-                        is GenerationStatusResult.ApiError, is GenerationStatusResult.TechnicalError -> error("Status unavailable")
-                    }
-                require(remote.jobId == id.value)
-                if (remote.status == "READY") {
-                    val story = requireNotNull(remote.story)
-                    require(story.id == remote.storyId && story.jobId == id.value)
-                    story.toDomain(allowLocalAssetHttp)
-                    return@runCatchingSuspend saveStory(story, saved).toCompletedJob()
-                }
-                val updated =
-                    saved.copy(
-                        status = remote.status,
-                        errorCode = remote.errorCode,
-                        statusUnknown = false,
-                        retryKey = if (remote.status == "FAILED") saved.retryKey else null,
-                    )
-                updated.toJob().also { dao.upsert(updated) }
-            }.getOrElse {
-                saved.copy(statusUnknown = true).also { dao.upsert(it) }.toJob()
+            if (sync == null) {
+                poll(saved)
+            } else if (saved.statusUnknown || saved.status in activeStatuses) {
+                val key = SyncKey(SyncKind.STORY, saved.requestKey)
+                sync.process(key, sync.state(key)) { poll(saved) }
             }
+            dao.find(saved.requestKey)?.toJob() ?: dao.findStoryForJob(id.value)?.toCompletedJob()
         }
+
+    private suspend fun poll(saved: GenerationEntity): SyncAttempt {
+        val id = requireNotNull(saved.jobId)
+        val result = sync.network { generations.v1.status(id) }
+        when (result) {
+            is GenerationStatusResult.ApiError -> {
+                dao.upsert(saved.copy(statusUnknown = true))
+                return SyncAttempt.REJECTED
+            }
+            is GenerationStatusResult.TechnicalError -> {
+                dao.upsert(saved.copy(statusUnknown = true))
+                return result.error.toSyncAttempt()
+            }
+            is GenerationStatusResult.Success -> Unit
+        }
+        return runCatchingSuspend {
+            val remote = result.response
+            require(remote.jobId == id)
+            if (remote.status == "READY") {
+                val story = requireNotNull(remote.story)
+                require(story.id == remote.storyId && story.jobId == id)
+                story.toDomain(allowLocalAssetHttp)
+                saveStory(story, saved)
+                SyncAttempt.DONE
+            } else {
+                val updated = saved.copy(status = remote.status, errorCode = remote.errorCode, statusUnknown = false)
+                updated.toJob()
+                dao.upsert(updated)
+                if (remote.status == "FAILED") SyncAttempt.DONE else SyncAttempt.POLL
+            }
+        }.getOrElse {
+            dao.upsert(saved.copy(statusUnknown = true))
+            SyncAttempt.OFFLINE
+        }
+    }
 
     override suspend fun retry(
         id: GenerationJob.Id,
@@ -152,36 +178,76 @@ class DefaultGenerationRepository(
             if (saved.status != "FAILED" && saved.retryKey == null) return@withLock saved.toJob()
             check(dao.observe().first().none { it.jobId != id.value && (it.status in activeStatuses || it.retryKey != null) })
             if (saved.statusUnknown && saved.retryKey == null) return@withLock null
+            if (sync != null && saved.retryKey != null) {
+                val syncKey = SyncKey(SyncKind.STORY, saved.requestKey)
+                sync.process(syncKey, sync.state(syncKey)) { sendRetry(saved) }
+                return@withLock dao.find(saved.requestKey)?.takeIf { it.retryKey == null }?.toJob()
+            }
             val pending = saved.copy(retryKey = saved.retryKey ?: key.value)
+            val syncKey = SyncKey(SyncKind.STORY, saved.requestKey)
+            val state = sync?.prepare(syncKey)
             dao.upsert(pending)
-            val response =
-                when (val result = generations.v1.retry(id.value, requireNotNull(pending.retryKey))) {
-                    is GenerationRetryResult.Success -> result.response
-                    is GenerationRetryResult.TechnicalError -> return@withLock null
-                    is GenerationRetryResult.ApiError -> {
-                        if (result.error !is GenerationRetryError.Unknown) {
-                            dao.upsert(pending.copy(retryKey = null, statusUnknown = true))
-                        }
-                        return@withLock null
-                    }
+            sync?.appendTask(syncKey)
+            val outcome = sendRetry(pending)
+            if (state != null) sync.afterAttempt(syncKey, state, outcome)
+            if (outcome == SyncAttempt.POLL) dao.find(saved.requestKey)?.toJob() else null
+        }
+
+    private suspend fun sendRetry(pending: GenerationEntity): SyncAttempt {
+        val id = requireNotNull(pending.jobId)
+        val result = sync.network { generations.v1.retry(id, requireNotNull(pending.retryKey)) }
+        when (result) {
+            is GenerationRetryResult.TechnicalError -> return result.error.toSyncAttempt()
+            is GenerationRetryResult.ApiError -> {
+                if (result.error !is GenerationRetryError.Unknown) {
+                    dao.upsert(pending.copy(retryKey = null, statusUnknown = true))
                 }
-            require(response.jobId == id.value)
-            val updated =
-                pending.copy(
-                    status = response.status,
-                    errorCode =
-                        if (response.status ==
-                            "FAILED"
-                        ) {
-                            saved.errorCode
-                        } else {
-                            null
-                        },
-                    statusUnknown = response.status in setOf("READY", "FAILED"),
-                    retryKey = null,
-                )
-            dao.upsert(updated)
-            updated.toJob()
+                return SyncAttempt.REJECTED
+            }
+            is GenerationRetryResult.Success -> Unit
+        }
+        val response = result.response
+        require(response.jobId == id)
+        val updated =
+            pending.copy(
+                status = response.status,
+                errorCode = pending.errorCode.takeIf { response.status == "FAILED" },
+                statusUnknown = response.status in setOf("READY", "FAILED"),
+                retryKey = null,
+            )
+        updated.toJob()
+        dao.upsert(updated)
+        return SyncAttempt.POLL
+    }
+
+    internal suspend fun pendingSyncIds(): List<String> =
+        dao
+            .observe()
+            .first()
+            .filter {
+                if (it.jobId == null) {
+                    // Older drafts may have been rejected or abandoned before retries were tracked.
+                    sync?.hasRecord(SyncKey(SyncKind.STORY, it.requestKey)) == true
+                } else {
+                    it.retryKey != null || it.statusUnknown || it.status in activeStatuses
+                }
+            }.map { it.requestKey }
+
+    internal suspend fun syncEntry(
+        key: String,
+        expected: SyncRetry,
+    ): Boolean =
+        mutex.withLock {
+            requireNotNull(sync).process(SyncKey(SyncKind.STORY, key), expected) {
+                val row = dao.find(key)
+                when {
+                    row == null -> SyncAttempt.DONE
+                    row.jobId == null -> if (dao.hasOtherActiveJob(row.requestKey)) SyncAttempt.POLL else submit(row)
+                    row.retryKey != null -> sendRetry(row)
+                    row.statusUnknown || row.status in activeStatuses -> poll(row)
+                    else -> SyncAttempt.DONE
+                }
+            }
         }
 
     override suspend fun notificationDelivered(id: GenerationJob.Id) =
@@ -203,27 +269,45 @@ class DefaultGenerationRepository(
     ): GenerationJob? =
         mutex.withLock {
             dao.findStoryForRequest(key.value)?.toCompletedJob()?.let { return@withLock it }
+            val existing = dao.find(key.value)
+            existing?.toJob()?.let { return@withLock it }
+            check(!dao.hasOtherActiveJob(key.value))
+            val syncKey = SyncKey(SyncKind.STORY, key.value)
+            val state = sync?.prepare(syncKey)
             val row =
-                dao.find(key.value)
-                    ?: GenerationEntity(
-                        key.value,
-                        Json.encodeToString(configuration.toDto()),
-                        createdOrder =
-                            (dao.observeProgress().first().maxOfOrNull { it.createdOrder } ?: 0) + 1,
-                    ).also { dao.upsert(it) }
-            row.toJob()?.let { return@withLock it }
-            check(dao.observe().first().none { it.requestKey != key.value && (it.status in activeStatuses || it.retryKey != null) })
-            val response =
-                when (val response = generations.v1.start(key.value, Json.decodeFromString<GenerationRequestDto>(row.configuration))) {
-                    is GenerationStartResult.Success -> response.response
-                    is GenerationStartResult.ApiError -> return@withLock null
-                    is GenerationStartResult.TechnicalError -> {
-                        if ((response.error as? TechnicalError.Communication)?.exception is ApiDisabledException) return@withLock null
-                        error("Story submission unavailable")
-                    }
+                existing ?: GenerationEntity(
+                    key.value,
+                    Json.encodeToString(configuration.toDto()),
+                    createdOrder = (dao.observeProgress().first().maxOfOrNull { it.createdOrder } ?: 0) + 1,
+                ).also { dao.upsert(it) }
+            sync?.appendTask(syncKey)
+            var submissionUnavailable = false
+            val outcome =
+                submit(row) { error ->
+                    submissionUnavailable = (error as? TechnicalError.Communication)?.exception !is ApiDisabledException
                 }
-            val accepted = row.copy(jobId = response.jobId, status = response.status)
-            dao.upsert(accepted)
-            accepted.toJob()
+            if (state != null) sync.afterAttempt(syncKey, state, outcome)
+            check(!submissionUnavailable) { "Story submission unavailable" }
+            if (outcome == SyncAttempt.POLL) dao.find(key.value)?.toJob() else null
         }
+
+    private suspend fun submit(
+        row: GenerationEntity,
+        onTechnicalError: (TechnicalError) -> Unit = {},
+    ): SyncAttempt {
+        val configuration = Json.decodeFromString<GenerationRequestDto>(row.configuration)
+        return when (val result = sync.network { generations.v1.start(row.requestKey, configuration) }) {
+            is GenerationStartResult.Success -> {
+                val accepted = row.copy(jobId = result.response.jobId, status = result.response.status)
+                accepted.toJob()
+                dao.upsert(accepted)
+                SyncAttempt.POLL
+            }
+            is GenerationStartResult.ApiError -> SyncAttempt.REJECTED
+            is GenerationStartResult.TechnicalError -> {
+                onTechnicalError(result.error)
+                result.error.toSyncAttempt()
+            }
+        }
+    }
 }

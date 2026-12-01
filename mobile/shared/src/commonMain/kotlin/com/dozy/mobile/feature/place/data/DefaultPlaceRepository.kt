@@ -6,6 +6,13 @@ import com.dozy.api.contracts.v1.place.PlaceCreateResponseV1
 import com.dozy.api.contracts.v1.place.PlaceListResponseV1
 import com.dozy.api.contracts.v1.place.PlaceUpdateResponseV1
 import com.dozy.mobile.core.data.database.SyncState
+import com.dozy.mobile.core.data.sync.SyncAttempt
+import com.dozy.mobile.core.data.sync.SyncKey
+import com.dozy.mobile.core.data.sync.SyncKind
+import com.dozy.mobile.core.data.sync.SyncRequests
+import com.dozy.mobile.core.data.sync.SyncRetry
+import com.dozy.mobile.core.data.sync.network
+import com.dozy.mobile.core.data.sync.toSyncAttempt
 import com.dozy.mobile.feature.place.data.database.PLACES_SYNC
 import com.dozy.mobile.feature.place.data.database.PlaceDao
 import com.dozy.mobile.feature.place.data.database.PlaceEntity
@@ -23,6 +30,7 @@ class DefaultPlaceRepository(
     private val dao: PlaceDao,
     private val places: PlacesClients,
     private val bundled: List<Place>,
+    private val sync: SyncRequests? = null,
 ) : PlaceRepository {
     private val mutations = Mutex()
 
@@ -41,7 +49,7 @@ class DefaultPlaceRepository(
 
     override suspend fun refresh(): Boolean =
         mutations.withLock {
-            dao.pending().forEach { synchronize(it) }
+            if (sync == null) dao.pending().forEach { send(it) }
             val response = places.v1.list(dao.syncValue(PLACES_SYNC)).responseV1
             when (response) {
                 is PlaceListResponseV1.NotModified -> return@withLock true
@@ -74,31 +82,49 @@ class DefaultPlaceRepository(
             // Check the stored authority too: caller-supplied origin cannot grant edit permission.
             val existing = find(place.id)
             require(existing?.canEdit == true)
+            val key = SyncKey(SyncKind.PLACE, place.id.value)
+            val retry = sync?.prepare(key)
             val row = place.toEntity()
             dao.upsert(row)
-            synchronize(row)
+            sync?.appendTask(key)
+            val result = send(row)
+            if (retry != null) sync.afterAttempt(key, retry, result)
+            if (result == SyncAttempt.DONE) PlaceSync.SYNCED else PlaceSync.PENDING
         }
 
-    private suspend fun synchronize(row: PlaceEntity): PlaceSync {
-        val acknowledged =
-            when (val result = places.v1.save(row.id, row.toDomain().toSaveRequest())) {
-                is PlacesSaveResult.Response ->
-                    when (result.response) {
-                        PlaceUpdateResponseV1.Updated -> true
-                        PlaceUpdateResponseV1.Conflict,
-                        PlaceUpdateResponseV1.Forbidden,
-                        PlaceUpdateResponseV1.NotFound,
-                        is PlaceUpdateResponseV1.InvalidInput,
-                        -> false
-                    }
-                is PlacesSaveResult.ApiError, is PlacesSaveResult.TechnicalError -> false
+    internal suspend fun pendingSyncIds(): List<String> = dao.pending().map { it.id }
+
+    internal suspend fun syncEntry(
+        id: String,
+        expected: SyncRetry,
+    ): Boolean =
+        mutations.withLock {
+            requireNotNull(sync).process(SyncKey(SyncKind.PLACE, id), expected) {
+                val row = dao.find(id)?.takeIf { it.local && it.pendingSync }
+                if (row == null) SyncAttempt.DONE else send(row)
             }
-        if (!acknowledged) return PlaceSync.PENDING
+        }
+
+    private suspend fun send(row: PlaceEntity): SyncAttempt {
+        val result = sync.network { places.v1.save(row.id, row.toDomain().toSaveRequest()) }
+        when (result) {
+            is PlacesSaveResult.Response ->
+                when (result.response) {
+                    PlaceUpdateResponseV1.Updated -> Unit
+                    PlaceUpdateResponseV1.Conflict,
+                    PlaceUpdateResponseV1.Forbidden,
+                    PlaceUpdateResponseV1.NotFound,
+                    is PlaceUpdateResponseV1.InvalidInput,
+                    -> return SyncAttempt.REJECTED
+                }
+            is PlacesSaveResult.ApiError -> return SyncAttempt.REJECTED
+            is PlacesSaveResult.TechnicalError -> return result.error.toSyncAttempt()
+        }
         val updated =
             runCatchingSuspend {
                 dao.saveSyncValue(SyncState(PLACES_SYNC, null))
                 dao.upsert(row.copy(pendingSync = false))
             }
-        return if (updated.isSuccess) PlaceSync.SYNCED else PlaceSync.PENDING
+        return if (updated.isSuccess) SyncAttempt.DONE else SyncAttempt.OFFLINE
     }
 }

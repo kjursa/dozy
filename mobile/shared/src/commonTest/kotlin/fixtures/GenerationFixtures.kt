@@ -30,6 +30,9 @@ internal class FakeGenerationDao :
 
     override suspend fun find(key: String) = rows.find { it.requestKey == key }
 
+    override suspend fun hasOtherActiveJob(key: String) =
+        rows.any { it.requestKey != key && (it.status in setOf("QUEUED", "CREATING_TEXT", "CREATING_COVER") || it.retryKey != null) }
+
     override suspend fun findJob(jobId: String) = rows.find { it.jobId == jobId }
 
     override fun observe() = tables.map { it.generations.sortedBy(GenerationEntity::createdOrder) }

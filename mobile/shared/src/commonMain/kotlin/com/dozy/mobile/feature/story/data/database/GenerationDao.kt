@@ -42,6 +42,12 @@ interface GenerationDao : SyncStateQueries {
     @Query("SELECT * FROM story_generations WHERE jobId = :jobId")
     suspend fun findJob(jobId: String): GenerationEntity?
 
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM story_generations WHERE requestKey != :key " +
+            "AND (status IN ('QUEUED', 'CREATING_TEXT', 'CREATING_COVER') OR retryKey IS NOT NULL))",
+    )
+    suspend fun hasOtherActiveJob(key: String): Boolean
+
     @Query("SELECT * FROM story_generations ORDER BY createdOrder")
     fun observe(): Flow<List<GenerationEntity>>
 
