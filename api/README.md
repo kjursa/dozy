@@ -16,11 +16,11 @@ launch or E2E suite is included.
   session storage, and the HTTP client lifetime belong
   to the caller.
 
-Places, Characters, story submission/status/retry and immutable story reading are implemented in the shared contracts/client and backend. Story wire models live in `contracts.v1.story`; explicit retry uses `storyGenerations.v1.retry(jobId, idempotencyKey)`; listing uses `stories.v1.list(ListStoriesRequest)`. Avatar jobs are implemented by API2.
+Places, Characters, story submission/status/retry and immutable story reading are implemented in the shared contracts/client and backend. Story wire models live in `contracts.v1.story`; explicit retry uses `storyGenerations.v1.retry(jobId, idempotencyKey)`; listing uses `stories.v1.list(ListStoriesRequest)`. The avatar catalog and legacy avatar jobs share the CharacterAvatars client.
 
-Avatar DTOs,
-states and failure codes live in `contracts.v1.characteravatar` and reuse the
-character asset reference and description validation contracts.
+`DozyClient.characterAvatars.v1.catalog()` sends one GET and returns
+`AvatarCatalogResult`. Each catalog entry contains an ID, image URL, display name
+and category. Use the ID as `SaveCharacterRequest.avatarId`.
 
 `DozyClient.characterAvatars.v1.start(request)` performs one POST (202), and
 `status(jobId)` performs one GET (200). They return `AvatarStartResult` and `AvatarStatusResult`.
@@ -147,8 +147,10 @@ payload-free Success objects. Both accept every 2xx; delete also acknowledges th
 known `CHARACTER_NOT_FOUND` business code. Unknown 404 codes remain ApiError.Unknown;
 5xx never acknowledges deletion even if its body contains a not-found code.
 
-The write request has name, personality, appearance, type and an optional avatar;
-ID is supplied only in the path. A bearer access token identifies the owner.
+The write request has name, personality, appearance, type and an optional
+`avatarId`. The legacy `avatar` object is also accepted. Use only one avatar
+field. The character ID is supplied in the update path. A bearer access token
+identifies the owner.
 `CharacterField.reasons` defines allowed validation combinations, including
 SINGLE_LINE and INVALID_VALUE. Save also classifies CONFLICT and
 REFERENCE_UNAVAILABLE. All failure categories follow the shared result policy above. See [character integration](../mobile/CHARACTER_DATA.md)

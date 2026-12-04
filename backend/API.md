@@ -82,6 +82,7 @@ For example, characters now support deletion, and full story responses include
 | POST | `/api/v1/characters` | 201 | Create a character and return its ID |
 | PUT | `/api/v1/characters/{id}` | 204 | Replace an existing character |
 | DELETE | `/api/v1/characters/{id}` | 204 / 404 | Idempotent character deletion |
+| GET | `/api/v1/character-avatars` | 200 | List catalog avatars |
 | POST | `/api/v1/character-avatars` | 202 | Start a standalone avatar job |
 | GET | `/api/v1/character-avatars/{jobId}` | 200 | Observe an avatar job |
 | GET | `/api/v1/places` | 200 | Personal and predefined places |
@@ -133,8 +134,8 @@ owner identified by the access token; access JWTs remain valid until their 20-mi
 
 `type`: `CHILD`, `ANIMAL`, `FANTASY`, or `OTHER`. `avatar` may be null/omitted for
 historical characters. New mobile forms require an avatar before saving. An avatar
-contains a nonblank opaque ID and a stable HTTPS URL; validate ownership and that
-ID/URL refer to the same ready asset, not merely the URL syntax.
+contains an ID and a stable image URL. It can reference a shared catalog entry
+or a previously generated asset owned by the requesting user.
 
 New/edited names: trimmed, nonempty, single line, at most 50 UTF-16 units.
 Personality and appearance: trimmed, required, at most 2000 units each. These are
@@ -154,8 +155,10 @@ There is no separate required character-details read endpoint.
 ### POST /api/v1/characters and PUT /api/v1/characters/{id}
 
 Both methods accept a `SaveCharacterRequest` with `name`, `personality`,
-`appearance`, `type`, and optional nullable `avatar`. An ID in the body is a
-structural error. A minimal request is:
+`appearance`, `type`, and optional nullable `avatarId`. The server resolves
+the ID against the shared catalog and the owner's ready assets. Older clients
+can send the `avatar` object with the matching ID and URL. Send one avatar field
+at most. A character ID in the body is a structural error. A minimal request is:
 
 ```json
 {"name":"Luna","personality":"Kind","appearance":"Green coat","type":"CHILD"}
@@ -167,15 +170,14 @@ normalized values. A different payload with the same key returns
 `409 IDEMPOTENCY_CONFLICT`. Keys are scoped to the owner and resource type.
 
 PUT takes the existing resource ID in the path and returns empty `204`.
-Omitting `avatar` or passing `null` clears it. Names are trimmed, required, single-line and at most 50 UTF-16 units. Personality
+Omitting both avatar fields or passing null clears the avatar. Names are trimmed, required, single-line and at most 50 UTF-16 units. Personality
 and appearance are trimmed, required and at most 2000 each. Reads preserve
 historical values. Unknown types are field validation failures.
 
 Errors: 400 `INVALID_REQUEST` for structure/invalid resource ID; 422
 `character.invalid.field` with field/reason details from the shared
 `CharactersSaveError` contract for business
-input; 404 `CHARACTER_NOT_FOUND` for a PUT to a missing ID; 422 `REFERENCE_UNAVAILABLE` for avatar references that do not match an owned
-READY asset's ID and URL; 409 `CONFLICT` for another owner's or permanently
+input; 404 `CHARACTER_NOT_FOUND` for a PUT to a missing ID; 422 `REFERENCE_UNAVAILABLE` for an unknown catalog ID, an inaccessible asset or a mismatched URL; 409 `CONFLICT` for another owner's or permanently
 deleted ID. The name reasons are REQUIRED, TOO_LONG and SINGLE_LINE; personality
 and appearance support REQUIRED / TOO_LONG; type supports INVALID_VALUE.
 
@@ -189,7 +191,13 @@ Deletion does not alter saved story snapshots.
 
 ## Character avatars
 
-Implemented with an injected deterministic PNG fake; no external model is called.
+### GET /api/v1/character-avatars
+
+An authenticated request returns `200` with `{"avatars":[...]}`. Each entry
+contains `id`, `url`, `category` (`PERSON` or `ANIMAL`) and `name`. The PNG
+URLs under `/avatar-catalog/` are public and use the configured asset base URL.
+Keep existing IDs and image files available for saved characters and story
+snapshots. Use a new ID and URL when adding a replacement image.
 
 ### POST /api/v1/character-avatars
 
@@ -197,16 +205,14 @@ Implemented with an injected deterministic PNG fake; no external model is called
 {"type":"CHILD","personality":"Curious","appearance":"Green coat"}
 ```
 
-Name is not submitted. Validate type and current description rules. Return `202`:
+The legacy generation endpoint uses a PNG fake. It accepts type and descriptions and returns `202`:
 
 ```json
 {"jobId":"avjob-019a0000-0000-7000-8000-000000000003","status":"QUEUED","asset":null,"error":null}
 ```
 
 Persist the job and request before acknowledging. Generation is asynchronous and
-creates an asset only, never a character. There is **no Idempotency-Key in the
-current mobile avatar request**: every explicit generation creates an independent
-job, including retries after an uncertain response. Do not claim exactly-once
+creates an asset only, never a character. The legacy endpoint has no idempotency key. Each submission creates an independent job. Do not claim exactly-once
 provider execution or charges. Retrying/polling limits do not cancel server work.
 
 ### GET /api/v1/character-avatars/{jobId}
@@ -221,8 +227,7 @@ READY requires a complete durable asset; FAILED carries the contract code in **`
 (for example `GENERATION_FAILED`), not the story endpoint's `errorCode`. Use null or
 omit non-applicable optional fields. Unknown/mismatched jobs, invalid responses,
 non-success HTTP, or observation timeout are mobile failures, not implicit deletion.
-The current client polls every second for up to 120 GETs. A later PUT explicitly
-attaches the ready asset to a character. Jobs and unattached assets are retained without automatic cleanup during development.
+A later PUT can attach the ready asset to a character. Jobs and unattached assets are retained without automatic cleanup during development.
 
 The development avatar generator picks a sample PNG. The resulting asset belongs
 to the authenticated owner and is served by the usual protected asset endpoint.
@@ -463,8 +468,7 @@ future scope. There is no backend reader-preference or reading-position API.
 ## Decisions and compatibility gaps before enabling production API
 
 1. Decide how to recover data created before owner authentication was introduced.
-2. Generated avatars remain in scope, as confirmed. Keep POST/poll/explicit save;
-   bundled fake generation remains limited to disabled-API development mode.
+2. Retain the legacy avatar endpoints while clients migrate to the catalog.
 3. Agree avatar job/unused-asset retention and request limits. The avatar POST lacks
    idempotency, unlike story submission. Client polling cancellation does not cancel
    provider work. Rate limits are not a substitute for product balances.
@@ -487,8 +491,8 @@ immutable result or 404 `STORY_NOT_FOUND`. Reads never generate content.
 Snapshots accept unsynchronized cast and bundled/custom places without live rows.
 Cast must be nonempty and source IDs unique. Historical snapshot text is preserved
 without current creation length caps. Unknown enums/malformed structures return
-400 `INVALID_REQUEST`. Protected avatar references must match owned READY assets,
-including their URL, or return 422 `REFERENCE_UNAVAILABLE`. Snapshot origin and
+400 `INVALID_REQUEST`. Avatar IDs and URLs must match either a catalog entry
+or an owned READY asset. Invalid references return 422 `REFERENCE_UNAVAILABLE`. Snapshot origin and
 editable flags confer no permissions. MANUAL optional idea/ending are trimmed and
 limited to 1000/500 UTF-16 units. AUTOMATIC forbids submitting place/idea/ending,
 even as null. Validation returns shared error objects with 422 codes and typed

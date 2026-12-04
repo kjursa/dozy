@@ -1,5 +1,6 @@
 package com.dozy.features.characteravatar
 
+import com.dozy.features.characteravatar.domain.model.AvatarCatalog
 import com.dozy.config.AvatarConfig
 import com.dozy.config.DatabaseConfig
 import com.dozy.config.FakeAvatarMode
@@ -39,6 +40,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AvatarJobsTest {
+    private val catalog = AvatarCatalog(emptyList())
     @TempDir lateinit var directory: Path
     private val owner = requireNotNull(OwnerId.parse("owner-019a0000-0000-7000-8000-000000000001"))
     private val other = requireNotNull(OwnerId.parse("owner-019a0000-0000-7000-8000-000000000002"))
@@ -72,7 +74,7 @@ class AvatarJobsTest {
             assertTrue(bytes.contentEquals(assertNotNull(LocalAvatarStorage(config).get(job.assetId))))
             val avatar = Character.Avatar(job.assetId, job.url)
             val command = (SaveCharacter.parse("Hero", input.personality, input.appearance, input.type, avatar) as SaveCharacter.Result.Valid).command
-            val characters = SqliteCharacterRepository(database, CharacterDao(database))
+            val characters = SqliteCharacterRepository(database, CharacterDao(database, catalog), catalog)
             assertTrue(characters.create(owner, command) is SaveCharacterResult.Created)
             assertEquals(
                 SaveCharacterResult.ReferenceUnavailable,

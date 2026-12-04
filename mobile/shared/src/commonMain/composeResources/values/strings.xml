@@ -165,14 +165,13 @@
     <string name="place_village">Cloudtop village</string>
     <string name="place_village_description">A cosy village floating between soft clouds.</string>
     <string name="place_village_inhabitants">Cloud gardeners and sleepy birds delivering letters.</string>
-    <string name="avatar_generate">Generate avatar</string>
-    <string name="avatar_regenerate">Regenerate avatar</string>
-    <string name="avatar_unavailable">Avatar generation is unavailable. Please try again when the service is connected.</string>
-    <string name="avatar_failed">Could not generate an avatar. Your descriptions are safe. Try again.</string>
-    <string name="character_preview_eyebrow">A FACE FOR YOUR DESCRIPTION</string>
+    <string name="avatar_choose">Choose an avatar</string>
+    <string name="avatar_person_group">People</string>
+    <string name="avatar_animal_group">Animals</string>
+    <string name="avatar_catalog_failed">Could not load avatars. Try again.</string>
+    <string name="avatar_catalog_empty">No avatars are available.</string>
     <string name="character_preview_title">Meet your new hero.</string>
-    <string name="character_preview_intro">Describe them below. We’ll imagine their avatar.</string>
-    <string name="avatar_description_hint">Describe your hero to generate an avatar. No photo needed.</string>
+    <string name="character_preview_intro">Choose an avatar and describe your hero.</string>
     <string name="character_inspiration">Your child can be the hero! Describe their favourite traits and let the adventure begin.</string>
     <string name="character_name_placeholder">Their name or a storybook nickname</string>
     <string name="character_personality_placeholder">What do they love? Brave, curious, or a little shy?</string>
@@ -191,7 +190,7 @@
     <string name="characters_refresh">Refresh</string>
     <string name="characters_retry">Retry</string>
     <string name="characters_empty_title">Who will be the hero?</string>
-    <string name="characters_empty_description">Describe someone special. We’ll turn your description into an avatar and bring them into your stories.</string>
+    <string name="characters_empty_description">Choose an avatar and describe someone special to bring them into your stories.</string>
     <string name="story_own_idea">I have an idea</string>
     <string name="story_surprise">Surprise me</string>
     <string name="story_no_characters">Create your first hero to start a story.</string>
@@ -238,7 +237,6 @@
     <string name="generation_story_unavailable">This story is not available on this device. Return Home to check generation.</string>
     <string name="generation_saved">Saved stories</string>
     <string name="generation_empty">Your finished stories will appear here.</string>
-    <string name="avatar_earlier_description">This avatar is from an earlier description. Regenerate to match your changes, or keep it when saving.</string>
     <string name="reader_settings">Aa · Reading settings</string>
     <string name="reader_close">Close</string>
     <string name="reader_small">Small</string>

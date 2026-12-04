@@ -3,11 +3,12 @@ package com.dozy.mobile.feature.character.data
 import com.dozy.api.contracts.v1.character.AvatarDto
 import com.dozy.api.contracts.v1.character.CharacterDto
 import com.dozy.api.contracts.v1.character.SaveCharacterRequest
-import com.dozy.api.contracts.v1.characteravatar.AvatarRequestDto
+import com.dozy.api.contracts.v1.characteravatar.AvatarCategory
+import com.dozy.api.contracts.v1.characteravatar.CatalogAvatarDto
 import com.dozy.mobile.core.config.isAllowedAssetUrl
 import com.dozy.mobile.feature.character.data.database.CharacterEntity
+import com.dozy.mobile.feature.character.domain.model.CatalogAvatar
 import com.dozy.mobile.feature.character.domain.model.Character
-import com.dozy.mobile.feature.character.domain.model.CreateCharacterInput
 
 fun Character.toEntity(pendingSync: Boolean) =
     CharacterEntity(
@@ -49,7 +50,11 @@ fun Character.toDto() =
         avatar?.let { AvatarDto(it.id.value, it.url.value) },
     )
 
-fun CreateCharacterInput.toAvatarDto() = AvatarRequestDto(type.name, personality.value, appearance.value)
+internal fun CatalogAvatarDto.toDomain(allowLocalHttp: Boolean): CatalogAvatar? {
+    val category = AvatarCategory.entries.firstOrNull { it.name == category } ?: return null
+    require(name.isNotBlank()) { "Missing catalog avatar name" }
+    return CatalogAvatar(AvatarDto(id, url).toDomain(allowLocalHttp), CatalogAvatar.Category.valueOf(category.name), name)
+}
 
 fun AvatarDto.toDomain(allowLocalHttp: Boolean = false): Character.Avatar {
     require(id.isNotBlank() && isAllowedAssetUrl(url, allowLocalHttp)) { "Malformed avatar asset" }
@@ -78,5 +83,5 @@ fun Character.Details.toSaveRequest(avatar: Character.Avatar?) =
         personality.value,
         appearance.value,
         requireNotNull(type).name,
-        avatar?.let { AvatarDto(it.id.value, it.url.value) },
+        avatarId = avatar?.id?.value,
     )

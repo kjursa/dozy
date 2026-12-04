@@ -14,19 +14,19 @@ uses the token subject as the resource owner.
   characters. An empty array is authoritative. Historical field values are read
   without applying current write limits.
 - `POST /api/v1/characters` accepts name, personality, appearance, type and an
-  optional avatar. The backend generates a UUIDv7 and returns it in the 201
+  optional `avatarId`. The backend generates a UUIDv7 and returns it in the 201
   response. Mobile persists a UUIDv4 request key with the draft and reuses it
   when retrying the same creation.
 - `PUT /api/v1/characters/{id}` replaces an existing character and returns an
-  empty 204. Omitted/null avatars clear the reference. Updates retain the
+  empty 204. Omitting both avatar fields or sending null clears the reference. Updates retain the
   original ID.
 - Both writes trim required names (single line, at most 50 UTF-16 units), personality and
   appearance (at most 2000 each). Types are CHILD, ANIMAL, FANTASY and OTHER.
   Contract-owned `CharacterField` and `ValidationReason` specify field errors.
   Unknown types return the shared validation error with code `validation.type.invalid_value`.
-- Avatar ID and URL must exactly match an owned READY entry in the backend asset
-  registry; otherwise the write returns `REFERENCE_UNAVAILABLE`. Nullable avatars support
-  historical records; new mobile forms still require an avatar.
+- The backend resolves avatar IDs from the shared catalog or the owner's READY
+  assets. An unavailable ID returns `REFERENCE_UNAVAILABLE`. Reads include the
+  avatar URL and support historical records with no avatar.
 - An inaccessible or permanently deleted PUT ID returns 409 `CONFLICT` and can
   never be claimed or revived. DELETE returns 204 for owned live/already-deleted
   rows, or 404 `CHARACTER_NOT_FOUND` for missing/inaccessible IDs. The client treats
@@ -65,19 +65,18 @@ entire snapshot. Tombstones remain even after acknowledgement, across database
 reopening, and are never uploaded as PUTs. They protect against stale snapshots.
 Room stores creation drafts in a dedicated table.
 
-## API2 avatar generation
+## Avatar catalog
 
-The repository directly injects `CharacterAvatarsClients`, selects `.v1`, and
-performs the bounded observation loop: at most 120 one-second GETs after one POST.
-Each SDK method performs one HTTP operation. The legacy `CharacterApi` and its
-transport DTOs have been removed. Cancellation propagates through delays and HTTP;
-leaving the form stops observation without cancelling server work or saving.
+The character form loads the catalog through `CharacterAvatarsClients.v1.catalog()`
+and groups the portraits by People and Animals. Users can select a portrait
+while filling in the form. Selection updates the preview and leaves the fields
+available. Editing keeps the current portrait until the user picks another one.
+A failed catalog request can be retried without losing the form input. New
+characters require a selected avatar before saving.
 
-Generate Avatar is explicit, blocks form actions and shows progress. Initial Save
-requires a generated avatar. Later text edits retain it; Save can use the current
-avatar without regeneration. Failures store no character. Existing form tests
-cover these behaviors. Enabled API uses backend jobs/assets; disabled API uses
-bundled local fakes. `fake:`/`bundled-avatar:` references are never uploaded.
+Mobile sends the selected ID when saving and keeps the selected URL for the local
+preview. Old generated avatars can still be displayed and saved on existing
+characters. Story snapshots keep the complete avatar reference.
 
 HTTPS asset URLs are the default. Explicit debug local mode also accepts HTTP
 loopback/emulator hosts, with a matching debug-only Android network policy.

@@ -1,5 +1,6 @@
 package com.dozy.mobile.feature.character.presentation.create
 
+import com.dozy.mobile.feature.character.domain.model.CatalogAvatar
 import com.dozy.mobile.feature.character.domain.model.CreateCharacterValidation
 import com.kjursa.foundation.presentation.text.UiText
 import kotlinx.serialization.Serializable
@@ -15,9 +16,9 @@ data class CreateCharacterUiState(
     @Transient val loading: Boolean = false,
     @Transient val loadError: UiText? = null,
     @Transient val unavailable: Boolean = false,
-    @Transient val generating: Boolean = false,
-    @Transient val generationError: UiText? = null,
-    val avatarDescription: List<String>? = null,
+    @Transient val avatarsLoading: Boolean = false,
+    @Transient val avatarsFailed: Boolean = false,
+    @Transient val avatars: List<CatalogAvatar> = emptyList(),
     val avatarId: String? = null,
     val avatarUrl: String? = null,
     val editingId: String? = null,
@@ -30,9 +31,7 @@ data class CreateCharacterUiState(
     val displayName: UiText get() = UiText.Plain(name.orEmpty())
     val displayPersonality: UiText get() = UiText.Plain(personality.orEmpty())
     val displayAppearance: UiText get() = UiText.Plain(appearance.orEmpty())
-    val descriptionKey: List<String> get() = listOf(selectedType.uppercase(), personality.orEmpty().trim(), appearance.orEmpty().trim())
-    val avatarOutdated: Boolean get() = avatarId != null && avatarDescription != descriptionKey
-    val busy: Boolean get() = loading || generating || saveStatus == SaveStatus.SAVING
+    val busy: Boolean get() = loading || saveStatus == SaveStatus.SAVING
     val canSave: Boolean get() =
         !busy &&
             !unavailable &&

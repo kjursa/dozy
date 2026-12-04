@@ -1,17 +1,13 @@
 package com.dozy.mobile.feature.character.data
 
-import com.dozy.api.client.ApiDisabledException
-import com.dozy.api.client.TechnicalError
 import com.dozy.api.client.character.CharactersClients
 import com.dozy.api.client.character.v1.CharactersDeleteResult
 import com.dozy.api.client.character.v1.CharactersSaveResult
 import com.dozy.api.client.characteravatar.CharacterAvatarsClients
-import com.dozy.api.client.characteravatar.v1.AvatarStartResult
-import com.dozy.api.client.characteravatar.v1.AvatarStatusResult
+import com.dozy.api.client.characteravatar.v1.AvatarCatalogResult
 import com.dozy.api.contracts.v1.character.CharacterCreateResponseV1
 import com.dozy.api.contracts.v1.character.CharacterListResponseV1
 import com.dozy.api.contracts.v1.character.CharacterUpdateResponseV1
-import com.dozy.api.contracts.v1.characteravatar.AvatarJobState
 import com.dozy.mobile.core.config.ApiConfig
 import com.dozy.mobile.core.data.database.SyncState
 import com.dozy.mobile.core.data.sync.SyncAttempt
@@ -24,13 +20,13 @@ import com.dozy.mobile.core.data.sync.toSyncAttempt
 import com.dozy.mobile.feature.character.data.database.CHARACTERS_SYNC
 import com.dozy.mobile.feature.character.data.database.CharacterDao
 import com.dozy.mobile.feature.character.data.database.CharacterEntity
+import com.dozy.mobile.feature.character.domain.model.CatalogAvatar
 import com.dozy.mobile.feature.character.domain.model.Character
 import com.dozy.mobile.feature.character.domain.model.CharacterSync
 import com.dozy.mobile.feature.character.domain.model.CreateCharacterInput
 import com.dozy.mobile.feature.character.domain.model.SavedCharacter
 import com.dozy.mobile.feature.character.domain.repository.CharacterRepository
 import com.kjursa.foundation.coroutines.runCatchingSuspend
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -46,35 +42,15 @@ class DefaultCharacterRepository(
 ) : CharacterRepository {
     private val mutations = Mutex()
 
-    override suspend fun generateAvatar(input: CreateCharacterInput): Character.Avatar? {
-        var job =
-            when (val result = sync.network { avatars.v1.start(input.toAvatarDto()) }) {
-                is AvatarStartResult.Success -> result.response
-                is AvatarStartResult.ApiError -> error("Avatar submission failed")
-                is AvatarStartResult.TechnicalError -> {
-                    if ((result.error as? TechnicalError.Communication)?.exception is ApiDisabledException) return null
-                    error("Avatar submission unavailable")
-                }
+    override suspend fun loadAvatarCatalog(): List<CatalogAvatar> =
+        when (val result = sync.network { avatars.v1.catalog() }) {
+            is AvatarCatalogResult.Success -> {
+                val entries = result.response.avatars.mapNotNull { it.toDomain(config.allowLocalAssetHttp) }
+                require(entries.distinctBy { it.avatar.id }.size == entries.size) { "Duplicate catalog avatar IDs" }
+                entries
             }
-        val id = job.jobId
-        repeat(121) { poll ->
-            check(job.jobId == id) { "Mismatched avatar job" }
-            when (job.status) {
-                AvatarJobState.READY.name -> return requireNotNull(job.asset).toDomain(config.allowLocalAssetHttp)
-                AvatarJobState.FAILED.name -> error("Avatar generation failed")
-                AvatarJobState.QUEUED.name, AvatarJobState.RUNNING.name -> Unit
-                else -> error("Unknown avatar state")
-            }
-            check(poll < 120) { "Avatar generation timed out" }
-            delay(1000)
-            job =
-                when (val result = sync.network { avatars.v1.status(id) }) {
-                    is AvatarStatusResult.Success -> result.response
-                    is AvatarStatusResult.ApiError, is AvatarStatusResult.TechnicalError -> error("Avatar status unavailable")
-                }
+            is AvatarCatalogResult.ApiError, is AvatarCatalogResult.TechnicalError -> error("Avatar catalog unavailable")
         }
-        error("Avatar generation timed out")
-    }
 
     override fun observe() = dao.observe().map { rows -> rows.map { it.toDomain() } }
 

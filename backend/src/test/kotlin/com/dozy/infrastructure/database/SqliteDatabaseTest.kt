@@ -23,11 +23,11 @@ class SqliteDatabaseTest {
         repeat(2) { SqliteDatabase(config).use { } }
         val flyway = Flyway.configure().dataSource(url, null, null).load()
         val applied = flyway.info().applied()
-        assertEquals(11, applied.size)
+        assertEquals(12, applied.size)
         assertEquals("1", applied.first().version.version)
         assertEquals("V1__places.sql", applied.first().script)
-        assertEquals("11", applied.last().version.version)
-        assertEquals("V11__collection_etags.sql", applied.last().script)
+        assertEquals("12", applied.last().version.version)
+        assertEquals("V12__catalog_avatars.sql", applied.last().script)
         flyway.validate()
     }
 

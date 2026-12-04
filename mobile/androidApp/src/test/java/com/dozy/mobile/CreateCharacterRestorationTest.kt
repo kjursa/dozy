@@ -1,34 +1,39 @@
 package com.dozy.mobile
 
 import androidx.lifecycle.SavedStateHandle
-import com.dozy.mobile.feature.character.domain.usecase.*
-import com.dozy.mobile.feature.character.presentation.create.*
-import com.dozy.mobile.resources.*
+import com.dozy.mobile.feature.character.presentation.create.CreateCharacterAction
+import com.dozy.mobile.feature.character.presentation.create.SaveStatus
 import com.kjursa.foundation.compose.mvi.SavedStatePersistence
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.test.*
-import org.junit.Assert.*
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class CreateCharacterRestorationTest : CreateCharacterViewModelFixture() {
-    @Test fun recreationRestoresInputAndAvatarButNoErrorsOrActiveGeneration() =
+    @Test fun recreationRestoresInputAndSelectedAvatarThenReloadsCatalog() =
         runTest(dispatcher) {
             val handle = SavedStateHandle()
             val vm = vm(handle)
             fill(vm)
             ready(vm)
             vm.dispatch(CreateCharacterAction.NameChanged(""))
-            generate = { awaitCancellation() }
             vm.dispatch(CreateCharacterAction.NameChanged("Draft"))
-            vm.dispatch(CreateCharacterAction.PreviewClicked)
-            runCurrent()
             val restored =
                 vm(SavedStateHandle(mapOf(SavedStatePersistence.DEFAULT_KEY to handle.get<String>(SavedStatePersistence.DEFAULT_KEY))))
             assertEquals("Draft", restored.uiState.value.name)
             assertEquals("asset", restored.uiState.value.avatarId)
-            assertFalse(restored.uiState.value.generating)
+            assertTrue(restored.uiState.value.avatarsLoading)
+            assertTrue(
+                restored.uiState.value.avatars
+                    .isEmpty(),
+            )
+            advanceUntilIdle()
+            assertEquals(listOf(boy, dragon), restored.uiState.value.avatars)
             assertNull(restored.uiState.value.nameError)
             assertEquals(SaveStatus.EDITING, restored.uiState.value.saveStatus)
             vm.abandon()
@@ -48,7 +53,7 @@ internal class CreateCharacterRestorationTest : CreateCharacterViewModelFixture(
             assertTrue(restored.uiState.value.loading)
             advanceUntilIdle()
             assertEquals("Draft", restored.uiState.value.personality)
-            assertTrue(restored.uiState.value.avatarOutdated)
+            assertEquals(avatar().id.value, restored.uiState.value.avatarId)
             stored.characters.value = emptyList()
             restored.dispatch(CreateCharacterAction.SaveClicked)
             advanceUntilIdle()
