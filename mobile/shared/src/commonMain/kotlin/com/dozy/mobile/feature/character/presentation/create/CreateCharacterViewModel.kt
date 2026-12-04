@@ -6,17 +6,17 @@ import com.dozy.mobile.core.presentation.newCreationRequestKey
 import com.dozy.mobile.feature.character.domain.model.Character
 import com.dozy.mobile.feature.character.domain.model.CreateCharacterValidation
 import com.dozy.mobile.feature.character.domain.model.EditCharacterInput
-import com.dozy.mobile.feature.character.domain.usecase.GenerateCharacterAvatar
+import com.dozy.mobile.feature.character.domain.usecase.LoadAvatarCatalog
 import com.dozy.mobile.feature.character.domain.usecase.ObserveCharacter
 import com.dozy.mobile.feature.character.domain.usecase.SaveCharacter
 import com.dozy.mobile.navigation.AppNavigator
 import com.dozy.mobile.navigation.NavigationCommand
-import com.dozy.mobile.resources.*
+import com.dozy.mobile.resources.Res
+import com.dozy.mobile.resources.character_read_failed
 import com.kjursa.foundation.compose.mvi.MviViewModel
 import com.kjursa.foundation.compose.mvi.StatePersistence
 import com.kjursa.foundation.coroutines.runCatchingSuspend
 import com.kjursa.foundation.presentation.text.UiText
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -24,7 +24,7 @@ class CreateCharacterViewModel(
     val navigator: AppNavigator,
     statePersistence: StatePersistence<CreateCharacterUiState>,
     private val saveCharacter: SaveCharacter,
-    private val generateAvatar: GenerateCharacterAvatar,
+    private val loadAvatarCatalog: LoadAvatarCatalog,
     private val observeCharacter: ObserveCharacter,
     private val creationDraft: CreationDraft<CreateCharacterUiState>,
     private val initialId: String? = null,
@@ -34,13 +34,22 @@ class CreateCharacterViewModel(
     ) {
     init {
         if (initialId != null) loadCharacter() else restoreCreationDraft(CreateCharacterUiState())
+        loadAvatars()
     }
 
     private fun restoreCreationDraft(emptyForm: CreateCharacterUiState) {
         if (uiState.value != emptyForm) return
         viewModelScope.launch {
             val draft = runCatchingSuspend { creationDraft.load() }.getOrNull()
-            if (draft != null && uiState.value == emptyForm) updateState { draft }
+            if (draft != null) {
+                updateState {
+                    if (copy(avatars = emptyList(), avatarsLoading = false, avatarsFailed = false) == emptyForm) {
+                        draft.copy(avatars = avatars, avatarsLoading = avatarsLoading, avatarsFailed = avatarsFailed)
+                    } else {
+                        this
+                    }
+                }
+            }
         }
     }
 
@@ -65,8 +74,6 @@ class CreateCharacterViewModel(
         }
     }
 
-    private var attempt = 0L
-    private var generation: Job? = null
     private var abandoned = false
     private var saved = false
 
@@ -84,7 +91,8 @@ class CreateCharacterViewModel(
         when (action) {
             CreateCharacterAction.BackClicked, CreateCharacterAction.RetryLoadClicked -> Unit
             CreateCharacterAction.SaveClicked -> save()
-            CreateCharacterAction.PreviewClicked -> generate()
+            CreateCharacterAction.RetryAvatarsClicked -> if (uiState.value.avatarsFailed) loadAvatars()
+            is CreateCharacterAction.AvatarSelected -> selectAvatar(action.id)
             is CreateCharacterAction.TypeSelected -> updateCharacterState { withType(action.type) }
             is CreateCharacterAction.NameChanged -> updateCharacterState { withName(action.name) }
             is CreateCharacterAction.PersonalityChanged -> updateCharacterState { withPersonality(action.personality) }
@@ -92,17 +100,12 @@ class CreateCharacterViewModel(
         }
     }
 
-    /** Reattaching after configuration changes starts no network operation. */
     fun resume() {
         abandoned = false
     }
 
-    /** Stop observing attempts when navigation or configuration detaches the form. */
     fun abandon() {
         abandoned = true
-        attempt++
-        generation?.cancel()
-        updateState { copy(generating = false) }
     }
 
     private fun validatedInput() =
@@ -114,39 +117,28 @@ class CreateCharacterViewModel(
             }
         }
 
-    private fun generate() {
-        val input = validatedInput() ?: return
-        val state = uiState.value
-        val activeAttempt = ++attempt
-        updateState { copy(generating = true, generationError = null) }
-        generation =
-            viewModelScope.launch {
-                if (state.editingId == null) runCatchingSuspend { creationDraft.save(state) }
-                val result = generateAvatar(input)
-                if (abandoned || activeAttempt != attempt) return@launch
-                updateState {
-                    when (result) {
-                        is GenerateCharacterAvatar.Result.Success ->
-                            copy(
-                                generating = false,
-                                avatarId = result.avatar.id.value,
-                                avatarUrl = result.avatar.url.value,
-                                avatarDescription = descriptionKey,
-                                creationKey = null,
-                            )
-                        GenerateCharacterAvatar.Result.Unavailable ->
-                            copy(
-                                generating = false,
-                                generationError = UiText.Resource(Res.string.avatar_unavailable),
-                            )
-                        GenerateCharacterAvatar.Result.Failure ->
-                            copy(
-                                generating = false,
-                                generationError = UiText.Resource(Res.string.avatar_failed),
-                            )
-                    }
-                }
+    private fun loadAvatars() {
+        updateState { copy(avatarsLoading = true, avatarsFailed = false) }
+        viewModelScope.launch {
+            when (val result = loadAvatarCatalog()) {
+                is LoadAvatarCatalog.Result.Success -> updateState { copy(avatars = result.avatars, avatarsLoading = false) }
+                LoadAvatarCatalog.Result.Failure -> updateState { copy(avatarsLoading = false, avatarsFailed = true) }
             }
+        }
+    }
+
+    private fun selectAvatar(id: String) {
+        val avatar =
+            uiState.value.avatars
+                .firstOrNull { it.avatar.id.value == id }
+                ?.avatar ?: return
+        updateState {
+            if (avatarId == id && avatarUrl == avatar.url.value) {
+                this
+            } else {
+                copy(avatarId = id, avatarUrl = avatar.url.value, creationKey = null, saveStatus = SaveStatus.EDITING)
+            }
+        }
     }
 
     private fun save() {
@@ -186,7 +178,7 @@ class CreateCharacterViewModel(
                 is CreateCharacterValidation.Valid -> edited.withErrors()
                 is CreateCharacterValidation.Invalid -> edited.withValidationErrors(validation.errors)
             }
-        updateState { validated.copy(saveStatus = SaveStatus.EDITING, generationError = null, creationKey = null) }
+        updateState { validated.copy(saveStatus = SaveStatus.EDITING, creationKey = null) }
     }
 
     private fun navigateTo(command: NavigationCommand) {

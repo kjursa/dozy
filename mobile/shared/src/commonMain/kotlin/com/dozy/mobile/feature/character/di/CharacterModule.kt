@@ -24,7 +24,7 @@ val characterModule =
                 get(),
                 statePersistence = SavedStatePersistence(handle, CreateCharacterUiState.serializer()),
                 saveCharacter = get(),
-                generateAvatar = get(),
+                loadAvatarCatalog = get(),
                 observeCharacter = get(),
                 creationDraft = RoomCreationDraft(get(), "character", CreateCharacterUiState.serializer()),
                 initialId = handle.get<String>("id"),

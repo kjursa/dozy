@@ -6,10 +6,13 @@ import com.dozy.api.client.character.v1.CharactersCreateResult
 import com.dozy.api.client.character.v1.CharactersDeleteResult
 import com.dozy.api.client.character.v1.CharactersListResult
 import com.dozy.api.client.character.v1.CharactersSaveResult
-import com.dozy.api.client.characteravatar.v1.AvatarStartResult
+import com.dozy.api.client.characteravatar.CharacterAvatarsClients
+import com.dozy.api.client.characteravatar.v1.AvatarCatalogResult
 import com.dozy.api.contracts.v1.character.CharacterDto
 import com.dozy.api.contracts.v1.character.CharactersSaveError
 import com.dozy.api.contracts.v1.character.CreatedCharacterResponse
+import com.dozy.api.contracts.v1.characteravatar.AvatarCatalogDto
+import com.dozy.api.contracts.v1.characteravatar.CatalogAvatarDto
 import com.dozy.mobile.core.data.database.SyncStateQueries
 import com.dozy.mobile.feature.character.data.DefaultCharacterRepository
 import com.dozy.mobile.feature.character.data.database.CharacterDao
@@ -17,6 +20,7 @@ import com.dozy.mobile.feature.character.data.database.CharacterEntity
 import com.dozy.mobile.feature.character.data.toDomain
 import com.dozy.mobile.feature.character.data.toDto
 import com.dozy.mobile.feature.character.data.toEntity
+import com.dozy.mobile.feature.character.domain.model.CatalogAvatar
 import com.dozy.mobile.feature.character.domain.model.Character
 import com.dozy.mobile.feature.character.domain.model.CharacterSync
 import fixtures.CharactersClientFixture
@@ -40,13 +44,24 @@ class CharacterDataTest {
     private fun repository(
         dao: FakeDao,
         client: CharactersClientFixture = CharactersClientFixture(),
-    ) = DefaultCharacterRepository(
-        dao,
-        client,
-        avatarClients {
-            AvatarStartResult.TechnicalError(TechnicalError.Communication(ApiDisabledException()))
-        },
-    )
+        avatars: CharacterAvatarsClients =
+            avatarClients {
+                AvatarCatalogResult.TechnicalError(TechnicalError.Communication(ApiDisabledException()))
+            },
+    ) = DefaultCharacterRepository(dao, client, avatars)
+
+    @Test fun mapsCatalogAndSkipsUnknownCategories() =
+        runTest {
+            val boy = CatalogAvatarDto("boy", "https://example.test/boy.png", "PERSON", "Boy")
+            val dragon = CatalogAvatarDto("dragon", "https://example.test/dragon.png", "ANIMAL", "Dragon")
+            val unknown = boy.copy(id = "unknown", category = "FUTURE")
+            val client = avatarClients { AvatarCatalogResult.Success(AvatarCatalogDto(listOf(boy, unknown, dragon))) }
+
+            val avatars = repository(FakeDao(), avatars = client).loadAvatarCatalog()
+            assertEquals(listOf(CatalogAvatar.Category.PERSON, CatalogAvatar.Category.ANIMAL), avatars.map { it.category })
+            assertEquals(listOf(boy.id, dragon.id), avatars.map { it.avatar.id.value })
+            assertEquals(listOf(boy.url, dragon.url), avatars.map { it.avatar.url.value })
+        }
 
     @Test fun createsRemotelyBeforeCachingTheServerId() =
         runTest {
@@ -56,6 +71,8 @@ class CharacterDataTest {
                     onCreate = { request ->
                         assertTrue(dao.rows.value.isEmpty())
                         assertEquals("Oliver", request.name)
+                        assertEquals(avatar().id.value, request.avatarId)
+                        assertNull(request.avatar)
                         CharactersCreateResult.Success(CreatedCharacterResponse("server-character"))
                     }
                     onSave = { _, _ -> error("Creation must use POST") }

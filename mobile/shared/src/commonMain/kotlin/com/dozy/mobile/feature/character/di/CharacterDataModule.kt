@@ -6,7 +6,7 @@ import com.dozy.api.client.characteravatar.CharacterAvatarsClients
 import com.dozy.mobile.feature.character.data.DefaultCharacterRepository
 import com.dozy.mobile.feature.character.domain.repository.CharacterRepository
 import com.dozy.mobile.feature.character.domain.usecase.DeleteCharacter
-import com.dozy.mobile.feature.character.domain.usecase.GenerateCharacterAvatar
+import com.dozy.mobile.feature.character.domain.usecase.LoadAvatarCatalog
 import com.dozy.mobile.feature.character.domain.usecase.ObserveCharacter
 import com.dozy.mobile.feature.character.domain.usecase.ObserveCharacters
 import com.dozy.mobile.feature.character.domain.usecase.RefreshCharacters
@@ -23,7 +23,7 @@ val characterDataModule =
         factoryOf(::ObserveCharacter)
         factoryOf(::DeleteCharacter)
         factoryOf(::SaveCharacter)
-        factoryOf(::GenerateCharacterAvatar)
+        factoryOf(::LoadAvatarCatalog)
         factoryOf(::ObserveCharacters)
         factoryOf(::RefreshCharacters)
     }

@@ -74,12 +74,14 @@ fun Route.characterV1Routes() {
 }
 
 private inline fun SaveCharacterRequest.parseCommand(onInvalid: (CharactersSaveError) -> Nothing): SaveCharacter {
+    if (avatarId != null && avatar != null) onInvalid(CharactersSaveError.ReferenceUnavailable)
+    val idOnly = avatarId?.let { AssetId.parse(it) ?: onInvalid(CharactersSaveError.ReferenceUnavailable) }
     val avatar =
         avatar?.let {
             val id = AssetId.parse(it.id) ?: onInvalid(CharactersSaveError.ReferenceUnavailable)
             Character.Avatar(id, it.url)
         }
-    return when (val parsed = SaveCharacter.parse(name, personality, appearance, type, avatar)) {
+    return when (val parsed = SaveCharacter.parse(name, personality, appearance, type, avatar, idOnly)) {
         is SaveCharacter.Result.Valid -> parsed.command
         is SaveCharacter.Result.Invalid -> onInvalid(parsed.toApiError())
     }

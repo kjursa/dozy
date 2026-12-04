@@ -1,5 +1,6 @@
 package com.dozy.mobile
 
+import com.dozy.mobile.feature.character.domain.model.CatalogAvatar
 import com.dozy.mobile.feature.character.domain.model.Character
 import com.dozy.mobile.feature.character.domain.model.CharacterSync
 import com.dozy.mobile.feature.character.domain.model.CreateCharacterInput
@@ -25,6 +26,8 @@ internal fun character(
 )
 
 internal class FakeCharacterRepository : CharacterRepository {
+    override suspend fun loadAvatarCatalog(): List<CatalogAvatar> = error("Unexpected catalog request")
+
     val characters = MutableStateFlow(listOf(character(), character("2", "Luna"), character("3", "Captain Finn")))
     var failure: Exception? = null
     var refreshes = 0

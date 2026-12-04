@@ -18,7 +18,9 @@ import com.dozy.features.character.domain.repository.CharacterRepository
 import com.dozy.features.characteravatar.application.AvatarWorker
 import com.dozy.features.characteravatar.data.FakeAvatarGenerator
 import com.dozy.features.characteravatar.data.LocalAvatarStorage
+import com.dozy.features.characteravatar.data.predefinedAvatarCatalog
 import com.dozy.features.characteravatar.data.repository.SqliteAvatarJobs
+import com.dozy.features.characteravatar.domain.model.AvatarCatalog
 import com.dozy.features.characteravatar.domain.repository.AvatarGenerator
 import com.dozy.features.characteravatar.domain.repository.AvatarJobs
 import com.dozy.features.characteravatar.domain.repository.AvatarStorage
@@ -58,7 +60,7 @@ fun Application.configureDependencies() {
         provide<JobStatusCache> { KeyValueJobStatusCache(resolve()) }
         provide<StoryChangesDao> { StoryChangesDao(resolve()) }
         provide<GenerationRepository> {
-            CachedGenerationRepository(SqliteGenerationRepository(resolve(), resolve(), resolve(), resolve()), resolve())
+            CachedGenerationRepository(SqliteGenerationRepository(resolve(), resolve(), resolve(), resolve(), resolve()), resolve())
         }
         provide<TextGenerator> { FakeTextGenerator(resolve()) }
         provide<CoverGenerator> { FakeCoverGenerator(resolve()) }
@@ -67,6 +69,7 @@ fun Application.configureDependencies() {
         provide<StoryGenerationScheduler> { StoryGenerationScheduler(resolve(), resolve(), resolve()) }
         provide<AppConfig> { AppConfig.from(configuration) }
         provide<AvatarConfig> { resolve<AppConfig>().avatars }
+        provide<AvatarCatalog> { predefinedAvatarCatalog(resolve<GenerationConfig>().assetBaseUrl) }
         provide<AvatarJobs> { SqliteAvatarJobs(resolve(), resolve()) }
         provide<AvatarGenerator> { FakeAvatarGenerator(resolve()) }
         provide<AvatarStorage> { LocalAvatarStorage(resolve()) }
@@ -75,8 +78,8 @@ fun Application.configureDependencies() {
         provide<SqliteDatabase> { SqliteDatabase(resolve()) }
         provide<AuthRepository> { SqliteAuthRepository(resolve()) }
         provide<AuthService> { AuthService(resolve(), resolve(), resolve(), resolve()) }
-        provide<CharacterDao> { CharacterDao(resolve()) }
-        provide<CharacterRepository> { SqliteCharacterRepository(resolve(), resolve()) }
+        provide<CharacterDao> { CharacterDao(resolve(), resolve()) }
+        provide<CharacterRepository> { SqliteCharacterRepository(resolve(), resolve(), resolve()) }
         provide<CharacterService> { CharacterService(resolve()) }
         provide<PlaceDao> { PlaceDao(resolve()) }
         provide<PlaceRepository> { SqlitePlaceRepository(resolve(), resolve()) }

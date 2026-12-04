@@ -61,3 +61,13 @@ object AvatarStatusErrorSerializer : KSerializer<AvatarStatusError> by businessE
     AvatarStatusError.known,
     AvatarStatusError::Unknown,
 )
+
+@Serializable(with = AvatarCatalogErrorSerializer::class)
+data class AvatarCatalogError(
+    override val code: String,
+) : ApiBusinessError
+
+object AvatarCatalogErrorSerializer : KSerializer<AvatarCatalogError> by businessErrorSerializer(
+    emptyList(),
+    ::AvatarCatalogError,
+)
