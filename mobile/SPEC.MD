@@ -20,7 +20,7 @@ The HTML variants are described with each screen. Shared states and additional c
 
 | Concept | Meaning |
 | --- | --- |
-| Character | Name, type, personality, appearance, and an avatar generated from the description. Can be reused across stories. |
+| Character | Name, type, personality, appearance, and an avatar chosen from the shared catalog. Can be reused across stories. |
 | Place / Places | Name, short description, and an optional description of who might be encountered there. A setting rather than a plot. |
 | Predefined place | One of the app's suggestions available from the start. |
 | Custom place | A place created by the user, which they can also edit. |
@@ -153,7 +153,7 @@ Mockup: [characters.html](design/screens/characters.html).
 ### Content and variants
 
 - **Populated:** avatars, names, and short descriptions; a card to add a new character.
-- **Empty list:** encourage describing the first hero and explain that the avatar is generated from the description.
+- **Empty list:** encourage describing the first hero and choosing an avatar.
 - **Loading:** show progress until the first local collection is read; do not flash empty copy.
 - **Refreshing:** keep known cards visible with progress and disable repeated refreshes.
 - **Failure:** keep known cards and offer Retry. Do not show the empty-state message for a failed initial refresh.
@@ -178,9 +178,9 @@ Mockup: [character-form.html](design/screens/character-form.html).
 | Type | Child, Animal, Fantasy, or Other. |
 | Name | A given name or storybook nickname. |
 | Personality | The hero's traits, interests, and behavior. |
-| Appearance | A description from which the character and avatar can be imagined. |
+| Appearance | A description of the character’s appearance in the story. |
 
-The empty form includes a hint that the user's child can become a story hero. Placeholders suggest interests, temperament, and distinctive appearance. A photo of the child is not required; the avatar is generated from the description.
+The empty form includes a hint that the user's child can become a story hero. Placeholders suggest interests, temperament, and distinctive appearance. Users choose a ready-made avatar from the backend catalog.
 
 The current name restriction is a nonempty value of up to 50 characters (`String.length`). The HTML also requires personality and appearance; detailed limits for these descriptions have not been finalized.
 
@@ -189,31 +189,28 @@ The current name restriction is a nonempty value of up to 50 characters (`String
 | Variant | Content / available actions |
 | --- | --- |
 | New character, empty form | An inspirational hint, placeholders, and space for a future avatar. |
-| Input entered, no avatar | Descriptions are ready; generation can be started. |
-| Validation failure | Field errors; correct the input and retry without starting generation for an invalid form. |
-| Avatar in progress | Block form fields and other form actions. Replace the Generate avatar button content with a circular progress indicator; prevent duplicate generation and saving. Back/system back remains available to leave without saving. |
-| Avatar ready | Preview, regenerate, and save. |
-| Avatar failure | Unblock the form, retain descriptions, show an error, and allow retry. Do not save the character. Without a successfully generated avatar, Save remains disabled. |
-| Fields changed after preview | Keep the current avatar and allow saving valid current input with that avatar. Changes to type, personality, or appearance label the preview as coming from an earlier description. No field change automatically generates or invalidates the avatar. |
-| Editing | Load existing data and avatar; distinguish missing records from read errors with Retry. Restore unsaved drafts without overwriting them. Validate current input before saving to the same ID; never recreate a missing/deleted record. No inspirational hint for a new empty character. |
-| Saving / save failure | Progress replaces the active save action; on failure, data and avatar remain and retry is available. |
+| Input entered, no avatar | Save is disabled until the user chooses a portrait. |
+| Catalog loading or failure | The form remains editable. A failure shows a retry action. |
+| Avatar selected | Update the preview immediately. Keep the selection when the user changes descriptions or type. |
+| Validation failure | Show field errors and retain the selected avatar. |
+| Editing | Load the saved avatar and keep it until the user chooses another. Distinguish missing records from read errors and restore unsaved drafts. |
+| Saving / save failure | Show progress during submission. Retain input and the avatar if saving fails. |
 
-A successfully generated avatar is required before a new character can be saved. Entering or changing fields never triggers generation. Only explicitly pressing Generate avatar (or Regenerate avatar) starts it, using the current input. Generation success updates the preview and enables Save; it never saves the character automatically. After success, changing any fields keeps the current avatar and does not disable Save as long as the input is valid. Saving uses the current field values and the current avatar, even if that avatar was generated from earlier descriptions. While generation is running, Save is disabled.
+The catalog groups portraits under People and Animals. Choosing a portrait
+updates the preview. Saving a new character requires valid input and a selected
+avatar. Editing saves to the existing character ID.
 
 ### Actions and destinations
 
-- “Generate avatar” / regenerate → validate input → block the form and show circular progress in the button → ready avatar or failure; unblock the form when the attempt finishes. This action does not create or update a saved character.
-- Save a new character opened from Home/list → new character details.
-- Save a character added during story creation → the previous story form with the new character selected and input preserved.
-- Save edits → character details with updated data.
-- “Back” → entry screen without saving changes, including when generation is running. Stop observing the abandoned attempt and ignore late responses: leaving must not create a character, update an existing character, or trigger a delayed save when generation finishes. Any existing saved character remains unchanged. Unlike story generation, this flow does not save a result in the background.
+- Choose an avatar from the catalog to update the preview.
+- Save a new character opened from Home or Characters to open its details.
+- Save a character added during story creation to return to the story form with the new character selected.
+- Save an edit to return to character details.
+- Go back to leave without saving.
 
-The mobile implementation restores raw form input and the last successful avatar
-reference through StatePersistence. Active jobs, loading, and errors are not
-restored; generation must be explicitly retried. An absent API configuration
-shows an unavailable error and cannot produce an avatar. Existing previews can
-still be saved locally. The proposed HTTP contract, retry rules, asset lifetime,
-and local storage are documented in [CHARACTER_DATA.md](CHARACTER_DATA.md).
+Mobile restores the form inputs and selected avatar reference through
+StatePersistence and fetches the catalog again. See [CHARACTER_DATA.md](CHARACTER_DATA.md)
+for the API and local storage details.
 
 ## 8. Character details
 
@@ -419,7 +416,7 @@ Cover enlargement reuses the library URL; it never requests image generation.
 
 ### First story
 
-Empty Home → create character → description → generate avatar → save → character details → create story → choose a place or “Surprise me” → generate → read.
+Empty Home → create character → description → choose avatar → save → character details → create story → choose a place or “Surprise me” → generate → read.
 
 ### Story without typing an idea
 
@@ -427,7 +424,7 @@ Home / library → create story → select characters → “Surprise me” → 
 
 ### Adding a hero while preparing a story
 
-Story form → add character → generate avatar and save → the same form with the new hero. Other choices and entered text remain.
+Story form → add character → choose an avatar and save → the same form with the new hero. Other choices and entered text remain.
 
 ### Custom place during story creation
 

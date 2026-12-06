@@ -4,6 +4,7 @@ import com.dozy.config.GenerationConfig
 import com.dozy.domain.id.CharacterId
 import com.dozy.domain.id.IdempotencyKey
 import com.dozy.domain.id.PlaceId
+import com.dozy.features.characteravatar.data.predefinedAvatarCatalog
 import com.dozy.features.story.data.database.StoryChangesDao
 import com.dozy.features.story.data.repository.SqliteGenerationRepository
 import com.dozy.features.story.domain.model.HeroSnapshot
@@ -28,4 +29,4 @@ internal fun testGenerationRepository(
     database: SqliteDatabase,
     config: GenerationConfig,
     clock: Clock,
-) = SqliteGenerationRepository(database, config, clock, StoryChangesDao(database))
+) = SqliteGenerationRepository(database, config, clock, StoryChangesDao(database), predefinedAvatarCatalog(config.assetBaseUrl))

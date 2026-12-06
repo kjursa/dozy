@@ -83,7 +83,17 @@ class AvatarRoutesTest {
                 setBody(character)
             }.status
         )
-        val invalid = client.post("/api/v1/character-avatars") {
+        val avatarById = """{"name":"Hero","type":"CHILD","personality":"Kind","appearance":"Green eyes","avatarId":"${asset.id}"}"""
+
+            suspend fun createById(ownerId: OwnerId) =
+                client.post("/api/v1/characters") {
+                    asOwner(ownerId)
+                    contentType(ContentType.Application.Json)
+                    setBody(avatarById)
+                }
+            assertEquals(HttpStatusCode.Created, createById(owner).status)
+            assertEquals(HttpStatusCode.UnprocessableEntity, createById(stranger).status)
+            val invalid = client.post("/api/v1/character-avatars") {
             asOwner(owner); contentType(ContentType.Application.Json); setBody(request.replace("Kind", ""))
         }
         assertEquals(HttpStatusCode.UnprocessableEntity, invalid.status)

@@ -4,7 +4,13 @@ import com.dozy.mobile.feature.character.domain.model.Character
 import com.dozy.mobile.feature.character.domain.model.CreateCharacterErrors
 import com.dozy.mobile.feature.character.domain.model.CreateCharacterInput
 import com.dozy.mobile.feature.character.domain.model.CreateCharacterValidation
-import com.dozy.mobile.resources.*
+import com.dozy.mobile.resources.Res
+import com.dozy.mobile.resources.character_description_required
+import com.dozy.mobile.resources.character_description_too_long
+import com.dozy.mobile.resources.character_name_required
+import com.dozy.mobile.resources.character_name_single_line
+import com.dozy.mobile.resources.character_name_too_long
+import com.dozy.mobile.resources.character_type_required
 import com.kjursa.foundation.presentation.text.UiText
 
 /** Validate creation rules while retaining raw form text for editing. */
@@ -50,20 +56,17 @@ private fun CreateCharacterErrors.Type.toUiText(): UiText =
         CreateCharacterErrors.Type.REQUIRED -> UiText.Resource(Res.string.character_type_required)
     }
 
-fun CreateCharacterUiState.withCharacter(character: Character): CreateCharacterUiState {
-    val loaded =
-        copy(
-            loading = false,
-            editingId = character.id.value,
-            name = character.details.name.value,
-            personality = character.details.personality.value,
-            appearance = character.details.appearance.value,
-            selectedType =
-                character.details.type.name
-                    .lowercase()
-                    .replaceFirstChar { it.uppercase() },
-            avatarId = character.avatar?.id?.value,
-            avatarUrl = character.avatar?.url?.value,
-        )
-    return loaded.copy(avatarDescription = loaded.descriptionKey)
-}
+fun CreateCharacterUiState.withCharacter(character: Character): CreateCharacterUiState =
+    copy(
+        loading = false,
+        editingId = character.id.value,
+        name = character.details.name.value,
+        personality = character.details.personality.value,
+        appearance = character.details.appearance.value,
+        selectedType =
+            character.details.type.name
+                .lowercase()
+                .replaceFirstChar { it.uppercase() },
+        avatarId = character.avatar?.id?.value,
+        avatarUrl = character.avatar?.url?.value,
+    )

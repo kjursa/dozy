@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -49,16 +52,45 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dozy.mobile.core.presentation.components.AvatarImage
-import com.dozy.mobile.resources.*
+import com.dozy.mobile.feature.character.domain.model.CatalogAvatar
+import com.dozy.mobile.resources.Res
+import com.dozy.mobile.resources.animal
+import com.dozy.mobile.resources.appearance
+import com.dozy.mobile.resources.avatar_animal_group
+import com.dozy.mobile.resources.avatar_catalog_empty
+import com.dozy.mobile.resources.avatar_catalog_failed
+import com.dozy.mobile.resources.avatar_choose
+import com.dozy.mobile.resources.avatar_person_group
+import com.dozy.mobile.resources.back
+import com.dozy.mobile.resources.character_appearance_placeholder
+import com.dozy.mobile.resources.character_edit
+import com.dozy.mobile.resources.character_inspiration
+import com.dozy.mobile.resources.character_name
+import com.dozy.mobile.resources.character_name_placeholder
+import com.dozy.mobile.resources.character_personality_placeholder
+import com.dozy.mobile.resources.character_preview_intro
+import com.dozy.mobile.resources.character_preview_title
+import com.dozy.mobile.resources.character_save_failed
+import com.dozy.mobile.resources.character_unavailable
+import com.dozy.mobile.resources.characters_retry
+import com.dozy.mobile.resources.child
+import com.dozy.mobile.resources.fantasy
+import com.dozy.mobile.resources.new_character
+import com.dozy.mobile.resources.other
+import com.dozy.mobile.resources.personality
+import com.dozy.mobile.resources.save_character
+import com.dozy.mobile.resources.saving_character
+import com.dozy.mobile.resources.who_is_this_hero
+import com.dozy.mobile.resources.your_hero
 import com.dozy.mobile.ui.common.DozyActionButton
 import com.dozy.mobile.ui.common.DozyFormField
 import com.dozy.mobile.ui.common.DozyLayout
-import com.dozy.mobile.ui.common.DozySecondaryButton
 import com.dozy.mobile.ui.theme.DozyColors
 import com.kjursa.foundation.compose.mvi.MviScreen
 import com.kjursa.foundation.compose.theme.UiSpacing
@@ -94,6 +126,7 @@ internal fun CreateCharacterScreen(viewModel: CreateCharacterViewModel) {
         val name = state.displayName.resolve()
         val personality = state.displayPersonality.resolve()
         val appearance = state.displayAppearance.resolve()
+        val formEnabled = !state.busy && !state.unavailable && state.loadError == null
         Box(Modifier.fillMaxSize().imePadding().background(MaterialTheme.colorScheme.background)) {
             CharacterScreenGlows()
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -115,16 +148,17 @@ internal fun CreateCharacterScreen(viewModel: CreateCharacterViewModel) {
                         }
                     }
                     CharacterPreview(name, state.avatarUrl)
-                    if (state.avatarOutdated) Text(stringResource(Res.string.avatar_earlier_description))
                     if (state.editingId == null && name.isBlank()) Text(stringResource(Res.string.character_inspiration))
-                    state.generationError?.let { Text(it.resolve(), color = MaterialTheme.colorScheme.error) }
                     HeroTypePicker(
                         state.selectedType,
-                        !state.busy && !state.unavailable && state.loadError == null,
+                        formEnabled,
                     ) { dispatch(CreateCharacterAction.TypeSelected(it)) }
                     state.typeError?.let { Text(it.resolve(), color = MaterialTheme.colorScheme.error) }
+                    if (!state.loading && !state.unavailable && state.loadError == null) {
+                        AvatarPicker(state, formEnabled, dispatch)
+                    }
                     CharacterDetails(
-                        enabled = !state.busy && !state.unavailable && state.loadError == null,
+                        enabled = formEnabled,
                         nameError = state.nameError,
                         personalityError = state.personalityError,
                         appearanceError = state.appearanceError,
@@ -144,15 +178,10 @@ internal fun CreateCharacterScreen(viewModel: CreateCharacterViewModel) {
                             )
                         SaveStatus.EDITING -> Unit
                     }
-                    Text(stringResource(Res.string.avatar_description_hint), style = MaterialTheme.typography.bodySmall)
-                    CharacterActions(
-                        onPreview = { dispatch(CreateCharacterAction.PreviewClicked) },
+                    SaveCharacterButton(
                         onSave = { dispatch(CreateCharacterAction.SaveClicked) },
                         saving = state.saveStatus == SaveStatus.SAVING,
-                        generating = state.generating,
                         canSave = state.canSave,
-                        canGenerate = !state.busy && !state.unavailable && state.loadError == null,
-                        hasAvatar = state.avatarId != null,
                     )
                     Spacer(Modifier.height(24.dp))
                 }
@@ -165,8 +194,26 @@ internal fun CreateCharacterScreen(viewModel: CreateCharacterViewModel) {
 private fun CharacterScreenGlows() {
     Box(
         Modifier.fillMaxSize().drawBehind {
-            drawRect(Brush.radialGradient(listOf(DozyColors.brandTeal.copy(alpha = .075f), Color.Transparent), Offset(size.width, size.height * .03f), size.width))
-            drawRect(Brush.radialGradient(listOf(DozyColors.brandCoral.copy(alpha = .043f), Color.Transparent), Offset(0f, size.height * .18f), size.width * .8f))
+            drawRect(
+                Brush.radialGradient(
+                    listOf(DozyColors.brandTeal.copy(alpha = .075f), Color.Transparent),
+                    Offset(
+                        size.width,
+                        size.height * .03f,
+                    ),
+                    size.width,
+                ),
+            )
+            drawRect(
+                Brush.radialGradient(
+                    listOf(DozyColors.brandCoral.copy(alpha = .043f), Color.Transparent),
+                    Offset(
+                        0f,
+                        size.height * .18f,
+                    ),
+                    size.width * .8f,
+                ),
+            )
         },
     )
 }
@@ -229,11 +276,6 @@ private fun CharacterPreview(
                 }
             }
         }
-        Text(
-            stringResource(Res.string.character_preview_eyebrow),
-            style = MaterialTheme.typography.labelSmall,
-            color = DozyColors.textLink,
-        )
         Text(
             name.ifBlank { stringResource(Res.string.character_preview_title) },
             style = MaterialTheme.typography.headlineLarge.copy(fontSize = 29.sp),
@@ -349,32 +391,87 @@ private fun CharacterDetails(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CharacterActions(
-    onPreview: () -> Unit,
+private fun AvatarPicker(
+    state: CreateCharacterUiState,
+    enabled: Boolean,
+    dispatch: (CreateCharacterAction) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(UiSpacing.x2)) {
+        Text(stringResource(Res.string.avatar_choose), style = MaterialTheme.typography.titleMedium)
+        when {
+            state.avatarsLoading -> CircularProgressIndicator(modifier = Modifier.size(24.dp))
+            state.avatarsFailed -> {
+                Text(stringResource(Res.string.avatar_catalog_failed), color = MaterialTheme.colorScheme.error)
+                OutlinedButton(onClick = { dispatch(CreateCharacterAction.RetryAvatarsClicked) }, enabled = enabled) {
+                    Text(stringResource(Res.string.characters_retry))
+                }
+            }
+            state.avatars.isEmpty() -> Text(stringResource(Res.string.avatar_catalog_empty))
+            else ->
+                CatalogAvatar.Category.entries.forEach { category ->
+                    val options = state.avatars.filter { it.category == category }
+                    if (options.isNotEmpty()) {
+                        val label =
+                            when (category) {
+                                CatalogAvatar.Category.PERSON -> Res.string.avatar_person_group
+                                CatalogAvatar.Category.ANIMAL -> Res.string.avatar_animal_group
+                            }
+                        Text(stringResource(label), style = MaterialTheme.typography.labelLarge)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(UiSpacing.x2),
+                            verticalArrangement = Arrangement.spacedBy(UiSpacing.x2),
+                        ) {
+                            options.forEach { option ->
+                                val id = option.avatar.id.value
+                                AvatarOption(option, state.avatarId == id, enabled) {
+                                    dispatch(CreateCharacterAction.AvatarSelected(id))
+                                }
+                            }
+                        }
+                    }
+                }
+        }
+    }
+}
+
+@Composable
+private fun AvatarOption(
+    option: CatalogAvatar,
+    selected: Boolean,
+    enabled: Boolean,
+    onSelect: () -> Unit,
+) {
+    val shape = MaterialTheme.shapes.medium
+    Surface(
+        modifier = Modifier.clip(shape).selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect),
+        shape = shape,
+        border =
+            BorderStroke(
+                if (selected) 2.dp else 1.dp,
+                if (selected) DozyColors.selectionControl else MaterialTheme.colorScheme.outline,
+            ),
+    ) {
+        Column(Modifier.padding(UiSpacing.x2), horizontalAlignment = Alignment.CenterHorizontally) {
+            AvatarImage(option.avatar.url.value, "", Modifier.size(64.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+            Text(option.name, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun SaveCharacterButton(
     onSave: () -> Unit,
     saving: Boolean,
-    generating: Boolean,
     canSave: Boolean,
-    canGenerate: Boolean,
-    hasAvatar: Boolean,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        DozySecondaryButton(onClick = onPreview, enabled = canGenerate) {
-            if (generating) {
-                CircularProgressIndicator(modifier = Modifier.size(24.dp))
-            } else {
-                Text(stringResource(if (hasAvatar) Res.string.avatar_regenerate else Res.string.avatar_generate), fontWeight = FontWeight.Black)
-                Icon(Icons.Default.Stars, null, Modifier.padding(start = 8.dp).size(20.dp))
-            }
-        }
-        DozyActionButton(onClick = onSave, enabled = canSave && !saving) {
-            if (saving) {
-                CircularProgressIndicator(modifier = Modifier.size(24.dp))
-            } else {
-                Text(stringResource(Res.string.save_character), fontWeight = FontWeight.Black)
-                Icon(Icons.Default.CheckCircle, null, Modifier.padding(start = 8.dp).size(20.dp))
-            }
+    DozyActionButton(onClick = onSave, enabled = canSave) {
+        if (saving) {
+            CircularProgressIndicator(modifier = Modifier.size(24.dp))
+        } else {
+            Text(stringResource(Res.string.save_character), fontWeight = FontWeight.Black)
+            Icon(Icons.Default.CheckCircle, null, Modifier.padding(start = 8.dp).size(20.dp))
         }
     }
 }

@@ -1,5 +1,7 @@
 package com.dozy.api.client.characteravatar.v1
 
+import com.dozy.api.contracts.v1.characteravatar.AvatarCatalogDto
+import com.dozy.api.contracts.v1.characteravatar.AvatarCatalogError
 import com.dozy.api.contracts.v1.characteravatar.AvatarJobDto
 import com.dozy.api.contracts.v1.characteravatar.AvatarStartError
 import com.dozy.api.contracts.v1.characteravatar.AvatarStartResponseV1
@@ -57,4 +59,18 @@ sealed interface AvatarStatusResult {
     data class TechnicalError(
         val error: SharedTechnicalError,
     ) : AvatarStatusResult
+}
+
+sealed interface AvatarCatalogResult {
+    data class Success(
+        val response: AvatarCatalogDto,
+    ) : AvatarCatalogResult
+
+    data class ApiError(
+        val error: AvatarCatalogError,
+    ) : AvatarCatalogResult
+
+    data class TechnicalError(
+        val error: SharedTechnicalError,
+    ) : AvatarCatalogResult
 }

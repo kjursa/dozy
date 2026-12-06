@@ -1,31 +1,33 @@
 package com.dozy
 
-import com.dozy.features.asset.api.v1.assetV1Routes
-import com.dozy.features.auth.api.v1.authV1Routes
-import com.dozy.features.asset.domain.repository.AssetRepository
-import com.dozy.features.story.application.StoryGenerationScheduler
-import com.dozy.features.story.application.StoryService
-import com.dozy.features.story.api.v1.storyV1Routes
-import com.dozy.features.characteravatar.api.v1.avatarV1Routes
-import com.dozy.features.characteravatar.api.v1.avatarAssetRoutes
-import com.dozy.features.characteravatar.application.AvatarWorker
-import com.dozy.features.characteravatar.domain.repository.AvatarJobs
-import com.dozy.features.character.api.v1.characterV1Routes
 import com.dozy.api.contracts.ApiVersion
-import com.dozy.di.configureDependencies
 import com.dozy.config.GenerationConfig
+import com.dozy.di.configureDependencies
+import com.dozy.features.asset.api.v1.assetV1Routes
+import com.dozy.features.asset.domain.repository.AssetRepository
+import com.dozy.features.auth.api.v1.authV1Routes
+import com.dozy.features.auth.application.AccessTokens
+import com.dozy.features.character.api.v1.characterV1Routes
+import com.dozy.features.characteravatar.api.v1.avatarAssetRoutes
+import com.dozy.features.characteravatar.api.v1.avatarV1Routes
+import com.dozy.features.characteravatar.application.AvatarWorker
+import com.dozy.features.characteravatar.domain.model.AvatarCatalog
+import com.dozy.features.characteravatar.domain.repository.AvatarJobs
 import com.dozy.features.place.api.v1.placeV1Routes
 import com.dozy.features.place.application.PlaceService
-import com.dozy.features.auth.application.AccessTokens
+import com.dozy.features.story.api.v1.storyV1Routes
+import com.dozy.features.story.application.StoryGenerationScheduler
+import com.dozy.features.story.application.StoryService
 import com.dozy.plugins.OWNER_AUTH
 import com.dozy.plugins.configureErrors
 import com.dozy.plugins.configureOwnerAuthentication
+import com.dozy.plugins.configureRequestLogging
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.auth.authenticate
+import io.ktor.server.http.content.staticResources
 import io.ktor.server.netty.EngineMain
-import com.dozy.plugins.configureRequestLogging
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.di.dependencies
 import io.ktor.server.response.respond
@@ -36,7 +38,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 @Serializable
-data class HelloResponse(val message: String)
+data class HelloResponse(
+    val message: String,
+)
 
 fun Application.module() {
     configureDependencies()
@@ -51,10 +55,12 @@ fun Application.module() {
     val stories: StoryService by dependencies
     val storyScheduler: StoryGenerationScheduler by dependencies
     val jobs: AvatarJobs by dependencies
+    val avatarCatalog: AvatarCatalog by dependencies
     val avatarWorker: AvatarWorker by dependencies
     storyScheduler.start(this)
     avatarWorker.start(this)
     routing {
+        staticResources("/avatar-catalog", "avatar-catalog")
         authenticate(OWNER_AUTH) { avatarAssetRoutes(assets) }
         get("/hello") { call.respond(HelloResponse("Hello world from Dozy")) }
         route(ApiVersion.V1.path) {
@@ -64,7 +70,7 @@ fun Application.module() {
                 storyV1Routes(stories)
                 placeV1Routes(places, generationConfig.assetBaseUrl)
                 characterV1Routes()
-                avatarV1Routes(jobs)
+                avatarV1Routes(jobs, avatarCatalog)
             }
         }
     }

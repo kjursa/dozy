@@ -7,7 +7,11 @@ sealed interface CreateCharacterAction {
 
     data object SaveClicked : CreateCharacterAction
 
-    data object PreviewClicked : CreateCharacterAction
+    data object RetryAvatarsClicked : CreateCharacterAction
+
+    data class AvatarSelected(
+        val id: String,
+    ) : CreateCharacterAction
 
     data class TypeSelected(
         val type: String,

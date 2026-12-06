@@ -1,65 +1,83 @@
 package com.dozy.mobile
 
+import com.dozy.mobile.feature.character.domain.model.CatalogAvatar
 import com.dozy.mobile.feature.character.domain.model.Character
-import com.dozy.mobile.feature.character.domain.usecase.*
-import com.dozy.mobile.feature.character.presentation.create.*
-import com.dozy.mobile.resources.*
-import com.kjursa.foundation.presentation.text.UiText
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.test.*
-import kotlin.test.*
+import com.dozy.mobile.feature.character.presentation.create.CreateCharacterAction
+import com.dozy.mobile.feature.character.presentation.create.CreateCharacterDestination
+import com.dozy.mobile.feature.character.presentation.create.SaveStatus
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class CreateCharacterViewModelTest : CreateCharacterViewModelFixture() {
-    @Test fun startsEmptyAndRequiresValidExplicitGenerationBeforeSave() =
+    @Test fun selectionRequiresAListedAvatarAndDoesNotRequireCompletedDescriptions() =
         runTest(dispatcher) {
             val vm = vm()
-            assertEquals(
-                "",
-                vm.uiState.value.displayName
-                    .let { (it as UiText.Plain).value },
-            )
-            vm.dispatch(CreateCharacterAction.PreviewClicked)
-            assertNotNull(vm.uiState.value.nameError)
-            assertNotNull(vm.uiState.value.personalityError)
-            fill(vm)
-            vm.dispatch(CreateCharacterAction.SaveClicked)
-            advanceUntilIdle()
-            assertEquals(0, generations)
-            assertEquals(0, stored.saves)
+            runCurrent()
+            assertEquals(listOf(boy, dragon), vm.uiState.value.avatars)
+            vm.dispatch(CreateCharacterAction.AvatarSelected("unlisted"))
+            assertNull(vm.uiState.value.avatarId)
+            vm.dispatch(CreateCharacterAction.AvatarSelected("dragon"))
+            assertEquals(dragon.avatar.url.value, vm.uiState.value.avatarUrl)
             assertFalse(vm.uiState.value.canSave)
-            vm.dispatch(CreateCharacterAction.PreviewClicked)
-            advanceUntilIdle()
+            fill(vm)
             assertTrue(vm.uiState.value.canSave)
             assertEquals(0, stored.saves)
         }
 
-    @Test fun generationBlocksEditsSaveAndDuplicateRequests() =
+    @Test fun catalogFailureAllowsEditingAndRetryWithoutSaving() =
         runTest(dispatcher) {
-            val gate = CompletableDeferred<Character.Avatar?>()
-            generate = { gate.await() }
+            loadCatalog = { error("Offline") }
             val vm = vm()
+            assertTrue(vm.uiState.value.avatarsLoading)
             fill(vm)
-            vm.dispatch(CreateCharacterAction.PreviewClicked)
-            vm.dispatch(CreateCharacterAction.NameChanged("Ignored"))
-            vm.dispatch(CreateCharacterAction.PersonalityChanged("Ignored"))
-            vm.dispatch(CreateCharacterAction.TypeSelected("Animal"))
-            vm.dispatch(CreateCharacterAction.AppearanceChanged("Ignored"))
-            vm.dispatch(CreateCharacterAction.PreviewClicked)
-            vm.dispatch(CreateCharacterAction.SaveClicked)
             runCurrent()
-            assertTrue(vm.uiState.value.generating)
-            assertFalse(vm.uiState.value.canSave)
+            assertTrue(vm.uiState.value.avatarsFailed)
             assertEquals("Finn", vm.uiState.value.name)
-            assertEquals("Child", vm.uiState.value.selectedType)
-            assertEquals("Green eyes", vm.uiState.value.appearance)
-            assertEquals(1, generations)
-            assertEquals(0, stored.saves)
-            gate.complete(avatar())
-            advanceUntilIdle()
-            assertFalse(vm.uiState.value.generating)
+            assertFalse(vm.uiState.value.canSave)
+
+            val gate = CompletableDeferred<List<CatalogAvatar>>()
+            loadCatalog = { gate.await() }
+            vm.dispatch(CreateCharacterAction.RetryAvatarsClicked)
+            vm.dispatch(CreateCharacterAction.RetryAvatarsClicked)
+            runCurrent()
+            assertTrue(vm.uiState.value.avatarsLoading)
+            assertEquals(2, catalogRequests)
+            gate.complete(listOf(boy, dragon))
+            ready(vm)
+
             assertTrue(vm.uiState.value.canSave)
+            assertFalse(vm.uiState.value.avatarsFailed)
+            assertEquals(0, stored.saves)
+        }
+
+    @Test fun editingCanReplaceAnExistingAvatarWithAnAnimalFromTheCatalog() =
+        runTest(dispatcher) {
+            val original = character().copy(avatar = avatar())
+            stored.characters.value = listOf(original)
+            val vm = vm(id = "1")
+            runCurrent()
+            vm.dispatch(CreateCharacterAction.AvatarSelected("dragon"))
+            assertEquals(original, stored.characters.value.single())
+            vm.dispatch(CreateCharacterAction.SaveClicked)
+            advanceUntilIdle()
+            assertEquals(
+                dragon.avatar,
+                stored.characters.value
+                    .single()
+                    .avatar,
+            )
+            assertEquals(CreateCharacterDestination.Saved(original.id), vm.navigator.commands.first())
         }
 
     @Test fun changedInputKeepsAvatarAndSaveUsesCurrentInputExactlyOnce() =
@@ -92,7 +110,7 @@ internal class CreateCharacterViewModelTest : CreateCharacterViewModelFixture() 
             vm.dispatch(CreateCharacterAction.SaveClicked)
             advanceUntilIdle()
             assertEquals(1, stored.saves)
-            assertEquals(1, generations)
+            assertEquals(1, catalogRequests)
         }
 
     @Test fun failedCreateKeepsAnIdlessDraftWithoutAddingACharacter() =
@@ -120,66 +138,6 @@ internal class CreateCharacterViewModelTest : CreateCharacterViewModelFixture() 
             advanceUntilIdle()
             assertEquals(CreateCharacterDestination.Saved(Character.Id("new")), reopened.navigator.commands.first())
             assertNull(draft.load())
-        }
-
-    @Test fun generationFailureAndUnavailableRetainInputAndAllowRetryWithoutSaving() =
-        runTest(dispatcher) {
-            val vm = vm()
-            fill(vm)
-            generate = { error("HTTP 500") }
-            ready(vm)
-            assertEquals(UiText.Resource(Res.string.avatar_failed), vm.uiState.value.generationError)
-            assertEquals("Finn", vm.uiState.value.name)
-            assertFalse(vm.uiState.value.canSave)
-            generate = { null }
-            ready(vm)
-            assertEquals(UiText.Resource(Res.string.avatar_unavailable), vm.uiState.value.generationError)
-            generate = { avatar() }
-            ready(vm)
-            assertNull(vm.uiState.value.generationError)
-            assertTrue(vm.uiState.value.canSave)
-            generate = { error("regeneration failed") }
-            ready(vm)
-            assertEquals("asset", vm.uiState.value.avatarId)
-            assertTrue(vm.uiState.value.canSave)
-            assertEquals(0, stored.saves)
-        }
-
-    @Test fun abandonedNonCooperativeResponseCannotChangePreviewOrSave() =
-        runTest(dispatcher) {
-            val gate = CompletableDeferred<Character.Avatar?>()
-            generate = { withContext(NonCancellable) { gate.await() } }
-            val vm = vm()
-            fill(vm)
-            vm.dispatch(CreateCharacterAction.PreviewClicked)
-            runCurrent()
-            vm.dispatch(CreateCharacterAction.BackClicked)
-            assertEquals(CreateCharacterDestination.NavigateBack, vm.navigator.commands.first())
-            gate.complete(avatar())
-            advanceUntilIdle()
-            assertNull(vm.uiState.value.avatarId)
-            vm.dispatch(CreateCharacterAction.SaveClicked)
-            advanceUntilIdle()
-            assertEquals(0, stored.saves)
-        }
-
-    @Test fun supersededResponseCannotReplaceNewAttempt() =
-        runTest(dispatcher) {
-            val gate = CompletableDeferred<Character.Avatar?>()
-            generate = { withContext(NonCancellable) { gate.await() } }
-            val vm = vm()
-            fill(vm)
-            vm.dispatch(CreateCharacterAction.PreviewClicked)
-            runCurrent()
-            vm.abandon()
-            vm.resume()
-            val replacement = Character.Avatar(Character.Avatar.Id("new-asset"), avatar().url)
-            generate = { replacement }
-            ready(vm)
-            gate.complete(avatar())
-            advanceUntilIdle()
-            assertEquals("new-asset", vm.uiState.value.avatarId)
-            assertEquals(0, stored.saves)
         }
 
     @Test fun saveFailureRetainsAvatarAndCanRetry() =
@@ -221,26 +179,12 @@ internal class CreateCharacterViewModelTest : CreateCharacterViewModelFixture() 
                     .last()
                     .details.name.value,
             )
-            assertEquals(0, generations)
-        }
-
-    @Test fun leavingEditDuringGenerationKeepsExistingSavedCharacter() =
-        runTest(dispatcher) {
-            stored.save(character().copy(avatar = avatar()))
-            val original = stored.characters.value
-            val gate = CompletableDeferred<Character.Avatar?>()
-            generate = { withContext(NonCancellable) { gate.await() } }
-            val vm = vm(id = "1")
-            runCurrent()
-            vm.dispatch(CreateCharacterAction.PersonalityChanged("Curious"))
-            vm.dispatch(CreateCharacterAction.PreviewClicked)
-            runCurrent()
-            vm.dispatch(CreateCharacterAction.BackClicked)
-            gate.complete(Character.Avatar(Character.Avatar.Id("replacement"), avatar().url))
-            advanceUntilIdle()
-            assertEquals(original, stored.characters.value)
-            assertEquals("asset", vm.uiState.value.avatarId)
-            assertEquals(1, stored.saves)
+            assertEquals(
+                boy.avatar,
+                vm.uiState.value.avatars
+                    .first()
+                    .avatar,
+            )
         }
 
     @Test fun missingAndReadFailureHaveDistinctStatesAndRetryReloads() =
@@ -292,36 +236,5 @@ internal class CreateCharacterViewModelTest : CreateCharacterViewModelFixture() 
                     .single()
                     .details.name.value,
             )
-        }
-
-    @Test fun editRegenerationMarksOldPreviewAndReplacesItOnlyOnSuccess() =
-        runTest(dispatcher) {
-            stored.characters.value = listOf(character().copy(avatar = avatar()))
-            val original = stored.characters.value.single()
-            val vm = vm(id = "1")
-            advanceUntilIdle()
-            assertFalse(vm.uiState.value.avatarOutdated)
-            vm.dispatch(CreateCharacterAction.PersonalityChanged("Curious"))
-            assertTrue(vm.uiState.value.avatarOutdated)
-            generate = { error("failed") }
-            ready(vm)
-            assertEquals("asset", vm.uiState.value.avatarId)
-            assertTrue(vm.uiState.value.avatarOutdated)
-            generate = { Character.Avatar(Character.Avatar.Id("replacement"), avatar().url) }
-            ready(vm)
-            assertFalse(vm.uiState.value.avatarOutdated)
-            assertEquals("replacement", vm.uiState.value.avatarId)
-            assertEquals(original, stored.characters.value.single())
-            vm.dispatch(CreateCharacterAction.SaveClicked)
-            advanceUntilIdle()
-            assertEquals(
-                "replacement",
-                stored.characters.value
-                    .single()
-                    .avatar
-                    ?.id
-                    ?.value,
-            )
-            assertEquals(CreateCharacterDestination.Saved(original.id), vm.navigator.commands.first())
         }
 }

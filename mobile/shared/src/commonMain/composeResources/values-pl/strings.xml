@@ -38,4 +38,10 @@
     <string name="home_job_ready_title">Twoja nowa bajka jest gotowa!</string>
     <string name="home_job_failed_label">SPRÓBUJMY JESZCZE RAZ</string>
     <string name="home_job_failed_title">Przygoda potrzebuje jeszcze chwili.</string>
+    <string name="avatar_choose">Wybierz awatar</string>
+    <string name="avatar_person_group">Postacie</string>
+    <string name="avatar_animal_group">Zwierzęta</string>
+    <string name="avatar_catalog_failed">Nie udało się pobrać awatarów. Spróbuj ponownie.</string>
+    <string name="avatar_catalog_empty">Brak dostępnych awatarów.</string>
+    <string name="character_preview_intro">Wybierz awatar i opisz bohatera.</string>
 </resources>

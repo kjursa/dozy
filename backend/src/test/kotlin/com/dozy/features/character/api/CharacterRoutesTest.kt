@@ -1,10 +1,13 @@
 package com.dozy.features.character.api
 
 import com.dozy.api.contracts.v1.ApiErrorResponse
+import com.dozy.api.contracts.v1.character.AvatarDto
 import com.dozy.api.contracts.v1.character.CharacterDto
 import com.dozy.api.contracts.v1.character.CharactersSaveError
 import com.dozy.api.contracts.v1.character.CreatedCharacterResponse
 import com.dozy.api.contracts.v1.character.SaveCharacterRequest
+import com.dozy.api.contracts.v1.characteravatar.AvatarCatalogDto
+import com.dozy.api.contracts.v1.story.GenerationRequestDto
 import com.dozy.asOwner
 import com.dozy.databaseConfig
 import com.dozy.domain.id.OwnerId
@@ -20,6 +23,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
@@ -63,6 +67,58 @@ class CharacterRoutesTest {
         assertTrue(response.bodyAsText().startsWith("["))
         return Json.decodeFromString(response.bodyAsText())
     }
+
+    @Test fun catalogAvatarsCanBeDownloadedSelectedUpdatedAndUsedInStories() =
+        testApplication {
+            environment { config = databaseConfig(directory) }
+            application { module() }
+
+            val catalogPath = "/api/v1/character-avatars"
+            assertEquals(HttpStatusCode.Unauthorized, client.get(catalogPath).status)
+            val catalogResponse = client.get(catalogPath) { asOwner(owner) }
+            assertEquals(HttpStatusCode.OK, catalogResponse.status)
+            val entries = Json.decodeFromString<AvatarCatalogDto>(catalogResponse.bodyAsText()).avatars
+            assertEquals(setOf("PERSON", "ANIMAL"), entries.map { it.category }.toSet())
+            for (entry in entries) {
+                assertEquals(7, UUID.fromString(entry.id.removePrefix("asset-")).version())
+                val image = client.get(Url(entry.url).encodedPath)
+                assertEquals(HttpStatusCode.OK, image.status)
+                assertEquals(ContentType.Image.PNG.toString(), image.headers[HttpHeaders.ContentType])
+            }
+
+            val boy = entries.single { it.category == "PERSON" }
+            val dragon = entries.single { it.category == "ANIMAL" }
+            val invalid = client.create(Json.encodeToString(input.copy(avatarId = "asset-019a0000-0000-7000-8000-000000000001")))
+            assertEquals(HttpStatusCode.UnprocessableEntity, invalid.status)
+            val created = client.create(Json.encodeToString(input.copy(avatarId = boy.id)))
+            assertEquals(HttpStatusCode.Created, created.status)
+            val saved = client.list().single()
+            assertEquals(AvatarDto(boy.id, boy.url), saved.avatar)
+            val before = client.get(collection) { asOwner(owner) }.headers[HttpHeaders.ETag]
+
+            val updated =
+                client.put("$collection/${saved.id}") {
+                    asOwner(owner)
+                    contentType(ContentType.Application.Json)
+                    setBody(Json.encodeToString(input.copy(avatarId = dragon.id)))
+                }
+            assertEquals(HttpStatusCode.NoContent, updated.status)
+            val current = client.get(collection) { asOwner(owner) }
+            assertNotEquals(before, current.headers[HttpHeaders.ETag])
+            val hero = Json.decodeFromString<List<CharacterDto>>(current.bodyAsText()).single()
+            assertEquals(AvatarDto(dragon.id, dragon.url), hero.avatar)
+
+            suspend fun startWith(character: CharacterDto) =
+                client.post("/api/v1/story-generations") {
+                    asOwner(owner)
+                    contentType(ContentType.Application.Json)
+                    header("Idempotency-Key", UUID.randomUUID().toString())
+                    setBody(Json.encodeToString(GenerationRequestDto(listOf(character), "AUTOMATIC", "SHORT")))
+                }
+            val wrongImage = hero.copy(avatar = AvatarDto(dragon.id, boy.url))
+            assertEquals(HttpStatusCode.UnprocessableEntity, startWith(wrongImage).status)
+            assertEquals(HttpStatusCode.Accepted, startWith(hero).status)
+        }
 
     @Test fun `characters validators revalidate only the current collection`() =
         testApplication {

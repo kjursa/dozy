@@ -3,6 +3,7 @@ package com.dozy.features.character.data.database
 import com.dozy.domain.VersionedCollection
 import com.dozy.domain.id.OwnerId
 import com.dozy.features.character.domain.model.Character
+import com.dozy.features.characteravatar.domain.model.AvatarCatalog
 import com.dozy.infrastructure.database.SqliteDatabase
 import com.dozy.infrastructure.database.TrackedCollection
 import com.dozy.infrastructure.database.collectionVersion
@@ -12,6 +13,7 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
 
 class CharacterDao(
     private val database: SqliteDatabase,
+    private val catalog: AvatarCatalog,
 ) {
     suspend fun list(
         ownerId: OwnerId,
@@ -25,7 +27,7 @@ class CharacterDao(
                     .selectAll()
                     .where {
                         (Characters.ownerId eq ownerId.value) and (Characters.deleted eq false)
-                    }.map { it.toCharacter() }
+                    }.map { it.toCharacter(catalog) }
             VersionedCollection(version, characters)
         }
 }

@@ -2,6 +2,8 @@ package com.dozy.features.characteravatar.api.v1
 
 import com.dozy.api.contracts.v1.ValidationReason
 import com.dozy.api.contracts.v1.character.AvatarDto
+import com.dozy.api.contracts.v1.characteravatar.AvatarCatalogDto
+import com.dozy.api.contracts.v1.characteravatar.AvatarCategory
 import com.dozy.api.contracts.v1.characteravatar.AvatarFailureCode
 import com.dozy.api.contracts.v1.characteravatar.AvatarField
 import com.dozy.api.contracts.v1.characteravatar.AvatarJobDto
@@ -10,14 +12,17 @@ import com.dozy.api.contracts.v1.characteravatar.AvatarRequestDto
 import com.dozy.api.contracts.v1.characteravatar.AvatarStartError
 import com.dozy.api.contracts.v1.characteravatar.AvatarStartResponseV1
 import com.dozy.api.contracts.v1.characteravatar.AvatarStatusResponseV1
+import com.dozy.api.contracts.v1.characteravatar.CatalogAvatarDto
 import com.dozy.domain.id.AssetId
 import com.dozy.domain.id.AvatarJobId
 import com.dozy.features.asset.domain.repository.AssetRepository
+import com.dozy.features.characteravatar.domain.model.AvatarCatalog
 import com.dozy.features.characteravatar.domain.model.AvatarInput
 import com.dozy.features.characteravatar.domain.model.AvatarJob
 import com.dozy.features.characteravatar.domain.model.AvatarState
 import com.dozy.features.characteravatar.domain.repository.AvatarJobs
 import com.dozy.plugins.notFound
+import com.dozy.plugins.ok
 import com.dozy.plugins.ownerId
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -29,8 +34,20 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 
-fun Route.avatarV1Routes(jobs: AvatarJobs) {
+fun Route.avatarV1Routes(
+    jobs: AvatarJobs,
+    catalog: AvatarCatalog,
+) {
     route("/character-avatars") {
+        get {
+            call.ok(
+                AvatarCatalogDto(
+                    catalog.entries.map {
+                        CatalogAvatarDto(it.id.value, it.url, AvatarCategory.valueOf(it.category.name).name, it.name)
+                    },
+                ),
+            )
+        }
         post {
             val ownerId = call.ownerId()
             val request = call.receive<AvatarRequestDto>()

@@ -11,6 +11,7 @@ import com.dozy.domain.id.OwnerId
 import com.dozy.domain.id.StoryId
 import com.dozy.features.asset.data.database.AssetContents
 import com.dozy.features.asset.data.database.Assets
+import com.dozy.features.characteravatar.domain.model.AvatarCatalog
 import com.dozy.features.story.data.database.Stories
 import com.dozy.features.story.data.database.StoryChangesDao
 import com.dozy.features.story.data.database.StoryExecutions
@@ -52,6 +53,7 @@ class SqliteGenerationRepository(
     private val config: GenerationConfig,
     private val clock: Clock,
     private val storyChangesDao: StoryChangesDao,
+    private val avatarCatalog: AvatarCatalog,
 ) : GenerationRepository {
     override suspend fun list(ownerId: OwnerId, limit: Int, cursor: StoryId?): StoryPage? = database.write {
         require(limit in 1..100)
@@ -91,6 +93,7 @@ class SqliteGenerationRepository(
         if (StoryJobs.selectAll().where { (StoryJobs.ownerId eq ownerId.value) and (StoryJobs.stage inList active) }.any()) return@write Submission.ActiveJobExists
         for (hero in command.configuration.cast) {
             val avatar = hero.avatar ?: continue
+            if (avatarCatalog[avatar.id]?.url == avatar.url) continue
             if (!Assets.selectAll().where { (Assets.id eq avatar.id.value) and (Assets.ownerId eq ownerId.value) and (Assets.url eq avatar.url) and (Assets.status eq "READY") }.any()) {
                 return@write Submission.ReferenceUnavailable
             }
